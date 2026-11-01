@@ -1294,9 +1294,30 @@ if (song?.source) return normalizeMusicSource(song.source);
 if (isKugouSongLike(song)) return 'kugou';
 return normalizeMusicSource(currentSettings?.source || 'netease');
 }
+/* 把不安全的 http:// 资源升级为 https://。
+ *
+ * 为什么必须做：网页版部署在 https（如 harmoniamusicplayer.dpdns.org）时，
+ * 浏览器会按「混合内容」策略**直接拦截** http:// 子资源，fetch 抛
+ * "Failed to fetch"、<img> 也加载不出来。而酷狗接口返回的封面恒为
+ * `http://imge.kugou.com/...` —— 于是动态背景 setAlbum 取不到颜色、
+ * 背景不显示（2026-11-01 用户实测报障的根因）。
+ *
+ * 实测：imge.kugou.com 的 https 与 http 内容一致（200 / image/jpeg / ACAO:*），
+ * 故升级协议不会带来 404 或跨域退化。
+ * 仅在 https 页面上升级：http 页面加载 https 图片本就允许，无需改动既有行为。
+ * 与文件内既有的开屏背景 upgradeUrl（见 fetchStartupBackground）同一口径。 */
+function upgradeInsecureUrl(url) {
+try {
+if (typeof url === 'string' && location.protocol === 'https:' && url.startsWith('http://')) {
+return 'https://' + url.slice(7);
+}
+} catch (_) { /* location 不可用时原样返回 */ }
+return url;
+}
 function normalizeKugouImageUrl(url) {
 if (typeof url !== 'string' || !url.trim()) return '';
-return url.replace('{size}', '500');
+/* {size} 是酷狗封面模板占位符，先替换成实际尺寸再升级协议 */
+return upgradeInsecureUrl(url.replace('{size}', '500'));
 }
 function extractNameFromKugouFileName(fileName, fallbackArtist = '') {
 if (typeof fileName !== 'string') return '';
@@ -7982,7 +8003,9 @@ const ALBUM_ART_CACHE_TTL = 24 * 60 * 60 * 1000; // 24小时
 async function getAlbumArtUrl(picId, source = currentSettings.source, options = {}) {
 const cacheKey = `${picId}:${source}`;
 if (albumArtUrlCache.has(cacheKey)) {
-return albumArtUrlCache.get(cacheKey);
+/* 缓存里可能是升级前存入的 http 地址（页面协议/部署环境切换后），取出时再升一次，
+   避免旧缓存让混合内容拦截复现。 */
+return upgradeInsecureUrl(albumArtUrlCache.get(cacheKey));
 }
 try {
 const normalizedSource = normalizeMusicSource(source);
@@ -8001,7 +8024,8 @@ const r = await wrappedFetch(`https://music-api.gdstudio.xyz/api.php?types=pic&s
 if (!r.ok) throw new Error('无法获取专辑图片');
 const data = await r.json();
 if (!data.url) throw new Error('无效的专辑图片URL');
-const url = data.url.replace(/\\/g, '');
+/* 第三方接口可能返回 http 资源，同样在出口统一升级（见 upgradeInsecureUrl 注释） */
+const url = upgradeInsecureUrl(data.url.replace(/\\/g, ''));
 albumArtUrlCache.set(cacheKey, url);
 setTimeout(() => albumArtUrlCache.delete(cacheKey), ALBUM_ART_CACHE_TTL);
 return url;

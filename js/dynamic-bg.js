@@ -339,14 +339,31 @@
     if (host) applySettings(host);
   }
 
+  /* 封面 URL 协议加固（2026-11-01 用户实测报障的根因）。
+     HTTPS 部署下浏览器会拦截 http:// 子资源（混合内容），AMLL 内部 new Image()
+     加载即刻失败 → setAlbum 取不到颜色 → 背景永不出现，控制台刷
+     "failed on loading album resource ... TypeError: Failed to fetch"。
+     宿主（main.js upgradeInsecureUrl）已在 URL 出口做过升级；本函数是**最后一道防线**：
+     兜住历史缓存、第三方接口、以及未来新增的 notifyCover 调用点漏网。
+     仅 https 页面上升级，http 页面行为不变。 */
+  function upgradeInsecureUrl(url) {
+    try {
+      if (typeof url === 'string' && location.protocol === 'https:' && url.startsWith('http://')) {
+        return 'https://' + url.slice(7);
+      }
+    } catch (_) { /* location 不可用：原样返回 */ }
+    return url;
+  }
+
   /* 封面就绪通知：换歌时由宿主各处回调调用。
      未启用时只记录，等启用时补下发，不会产生额外网络请求；
      若开关是开的但渲染器仍未起来（冷启动首次尝试失败），在此按设计文档补一次启用——
      这是「下次封面就绪时重试」的落点。重试频率由 RETRY_DELAY_MS 冷却与退避上限约束。 */
   function notifyCover(url, imgEl) {
-    if (typeof url === 'string' && url) lastAlbumUrl = url;
+    const safeUrl = upgradeInsecureUrl(url);
+    if (typeof safeUrl === 'string' && safeUrl) lastAlbumUrl = safeUrl;
     if (imgEl && imgEl.tagName === 'IMG' && imgEl.naturalWidth > 0) lastAlbum = imgEl;
-    else if (url && typeof url === 'string') lastAlbum = url;
+    else if (safeUrl && typeof safeUrl === 'string') lastAlbum = safeUrl;
     else return;
     if (background) { applyAlbum(); return; }
     const host = getHost();
