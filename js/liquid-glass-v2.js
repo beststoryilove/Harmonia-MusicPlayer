@@ -20,18 +20,20 @@
      每帧重建一次 18 万像素的画布造成卡顿；
    - 预览版在 HTML 上逐个标注 data-lg-depth/bezel/blur，本项目改为
      在下方 TARGETS 表里按元素类型集中配置；
-   - 预览版的三个滑杆（折射强度/毛玻璃/高光）不搬，按用户要求**固化**
-     为 160 / 15 / 60，仅由设置页的「旧/新液态玻璃」二选一切换；
+   - 预览版的三个滑杆（折射强度/毛玻璃/高光）不搬，按用户要求**固化**，
+     仅由设置页的「旧/新液态玻璃」二选一切换。固化值 2026-10-25 起为
+     160 / 25 / 60：模糊经对照墙 demo（demos/liquid-glass-blur-tuning）
+     由 15 加重至 25，折射强度与高光不变；
    - 移动端 WebView 对 backdrop-filter:url() 支持不可靠 → 显式排除，
      直接走降级路径。
    ================================================================ */
 (function () {
   'use strict';
 
-  /* ---------- 固化参数（对应预览版 160 / 15 / 60） ---------- */
+  /* ---------- 固化参数（2026-10-25 起为 160 / 25 / 60，原 160 / 15 / 60） ---------- */
   var FIXED = {
     depth: 160,   /* 折射强度滑杆值 → 倍率 1.6 */
-    blur: 15,     /* 毛玻璃模糊滑杆值 → 倍率 0.15 */
+    blur: 25,     /* 毛玻璃模糊滑杆值 → 倍率 0.25（2026-10-25 由 15 加重，用户选档） */
     spec: 60      /* 高光亮度滑杆值 → 描边环不透明度 0.60（CSS 侧使用） */
   };
 
@@ -39,7 +41,7 @@
      基准值沿用预览版的量级（8~40），再乘 FIXED 的倍率，
      得到与「已固化调参」一致的观感。
        depth → feDisplacementMap scale = depth × 2 × 1.6
-       blur  → feGaussianBlur stdDeviation = blur × 0.15
+       blur  → feGaussianBlur stdDeviation = blur × 0.25
      bezel 为边缘折射带宽度（CSS px）。 */
   var TARGETS = [
     { sel: '.settings-container',   depth: 40, bezel: 30, blur: 26 },
@@ -47,7 +49,13 @@
     { sel: '.sidebar',              depth: 40, bezel: 30, blur: 26 },
     { sel: '.poster-modal-content', depth: 26, bezel: 20, blur: 16 },
     { sel: '.dynamic-island',       depth: 30, bezel: 22, blur: 18 },
-    { sel: '.player-controls',      depth: 30, bezel: 22, blur: 18 }
+    { sel: '.player-controls',      depth: 30, bezel: 22, blur: 18 },
+    /* 2026-10-25 同步接入：三点菜单两级面板 + 歌词大小弹层（原为旧玻璃变量）。
+       小-中单实例面板，沿用灵动岛/播放控制条档位；面板均有自身定位（fixed/absolute），
+       transform 入场动画不影响位移图（build() 用 offsetWidth 布局尺寸）。 */
+    { sel: '.player-more-tabs',     depth: 30, bezel: 22, blur: 18 },
+    { sel: '.player-content-modal', depth: 30, bezel: 22, blur: 18 },
+    { sel: '.lyrics-size-popover',  depth: 30, bezel: 22, blur: 18 }
   ];
 
   /* 重建位移图的尾随防抖（ms）。灵动岛展开/收起、模态缩放入场都会触发
@@ -281,7 +289,7 @@
 
     /* 尺寸一变就把位移量切成中性灰（= 零位移），其余滤镜链原样保留：
        feGaussianBlur + feColorMatrix 不变，外观仍是同一块玻璃，只是暂时没有边缘折射。
-       绝不换成 CSS 兜底毛玻璃——那是另一种材质（blur 20px vs 折射态的 2.7px），
+       绝不换成 CSS 兜底毛玻璃——那是另一种材质（blur 20px vs 折射态的 4.5px），
        展开动画里会看出「先旧玻璃、后新玻璃」的跳变。 */
     it.markStale = function () {
       if (it.stale) return;

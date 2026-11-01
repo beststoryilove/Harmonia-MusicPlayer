@@ -8,7 +8,12 @@
  * 本模块只依赖该契约，不直接读取 localStorage、不自行判定运行平台。
  *
  * 生命周期：仅开关打开时创建 BackgroundRender（禁用态不占 WebGL 上下文）；
- * 关闭开关或页面卸载时 dispose() 并释放渲染器，符合官方「清理」检查清单。 */
+ * 关闭开关或页面卸载时 dispose() 并释放渲染器，符合官方「清理」检查清单。
+ *
+ * 2026-10-31 引擎拆分：动态背景所需导出（BackgroundRender/MeshGradientRenderer，
+ * 含 @pixi/*）已从歌词 bundle 移入 amll-bg.bundle.mjs。宿主的 ensureEngine()
+ * 在开关开启时才加载该模块（约 363KB，本地端走本地文件、网页端走 esm.sh 全量
+ * core）——默认关，因此默认会话永不下载/解析这 363KB。 */
 (function () {
   const HOST_WAIT_MAX_MS = 8000;   // 等待宿主注册的上限（defer 脚本竞态兜底）
   const HOST_WAIT_STEP_MS = 100;
@@ -295,7 +300,7 @@
   }
 
   /* 主界面初始化完成后调用：仅在开关已开启时才真正启用。
-     注意「引擎刚就绪」的补启用回调会落在首次尝试仍在进行时（ensureEngine 要拉 470KB 模块），
+     注意「引擎刚就绪」的补启用回调会落在首次尝试仍在进行时（ensureEngine 要拉背景模块），
      此时不能静默 return —— 首次尝试若随后失败，finally 会排队重试，这次意图不会丢。 */
   function bootstrap() {
     waitForHost().then((host) => {

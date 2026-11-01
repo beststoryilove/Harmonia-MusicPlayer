@@ -1320,15 +1320,22 @@ function normalizeKugouSearchResult(item = {}) {
 const hash = (item.FileHash || item.Hash || item.SQ?.Hash || '').trim();
 if (!hash) return null;
 const artist = item.SingerName || (Array.isArray(item.Singers) ? item.Singers.map(x => x?.name).filter(Boolean).join('、') : '');
+/* 歌名来源优先级：OriSongName（酷狗给出的原始歌名，最可信）优先于从 FileName 解析。
+ *
+ * 为什么必须这个顺序：FileName 是「歌手 - 歌名」的拼接串，当**歌手名本身含连字符**
+ * 时（如 "Carolina Gaitán - La Gaita"），按首个 " - " 切分会把歌手名截断，
+ * 截出的片段被当成歌名 —— 后续拿去网易云匹配必然落空。
+ * OriSongName 是独立字段，不受拼接格式影响，故先取它；缺该字段时才回落解析 FileName
+ * （老接口/部分曲目可能不返回 OriSongName）。 */
 let name = '';
-if (item.FileName) {
-name = extractNameFromKugouFileName(item.FileName, artist);
-}
-if (!name && item.OriSongName) {
+if (item.OriSongName) {
 name = item.OriSongName;
 if (item.Suffix && !name.includes(item.Suffix)) {
 name += item.Suffix;
 }
+}
+if (!name && item.FileName) {
+name = extractNameFromKugouFileName(item.FileName, artist);
 }
 name = name || '未知歌曲';
 return {
@@ -2788,8 +2795,10 @@ function isMobile() {
 return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
 }
 function updatePageTitle() {
-if (isPlaying && nowPlayingTitle.textContent && nowPlayingTitle.textContent !== '歌曲标题') {
-document.title = `正在为您播放：《${nowPlayingTitle.textContent}》`;
+/* 歌名走 getNowPlayingTitleText()：跑马灯轨道含两段文本，直读 textContent 会得到重复串 */
+const _title = getNowPlayingTitleText();
+if (isPlaying && _title && _title !== '歌曲标题') {
+document.title = `正在为您播放：《${_title}》`;
 } else {
 document.title = originalTitle;
 }
@@ -2891,19 +2900,15 @@ radio.checked = radio.value === lyricsAnimationMode;
 if (persist) {
 localStorage.setItem(LYRICS_ANIMATION_MODE_KEY, lyricsAnimationMode);
 }
-/* 三种模式共用同一套布局与数据流，差异只在引擎的动画参数
-   （视觉=弹簧+景深；性能=无 blur + 无 WAAPI 逐字；预览=更慢的弹簧）。
-   下发必须走控制器自己的 setPreset：它用同一批行描述符重建行组，
-   组数 / 背景行 / 对唱行完全不变，只有动画参数不同 —— 因此**不能**在这里
-   destroy 再 setup（那会把正在播放的歌词整个抹掉重来）。
-   旧参数（getLyricsItemTransition 等）仍保留给回退通路。 */
-applyLyricEnginePreset(lyricsAnimationMode);
+/* 三种模式共用同一套布局与数据流：视觉=弹簧+景深；性能=无 blur；
+   预览=更慢的弹簧。差异由 .item 的 transition（applyLyricsItemTransitions）
+   与 UpdateLyricsLayout 的距离景深表达。 */
+applyLyricsItemTransitions();
 /* AMLL 是默认渲染器：档位必须同时下发到它，否则"性能"档对正在跑的引擎是空转 */
 applyAMLLQualityOptions();
 /* 用户主动切档位 = 明确改变了画质意图 → 重置自适应降级状态，允许重新评估。
    否则一次误判造成的降级会让「切回视觉」也回不去。 */
 resetAMLLAdaptiveQuality();
-applyLyricsItemTransitions();
 requestAnimationFrame(() => {
 if (amLyricsData.length) {
 rebuildLyricsMetrics(amLyricsData);
@@ -3425,10 +3430,6 @@ setLyricsBtnIcon(true);
 }
 const syncLyricsAfterPaint = () => {
 LYRICS_OFFSET = calculateLyricsOffset();
-/* 引擎接管时先于 AMLL 分支返回：面板尺寸/断点档位变了，--eng-font-size 与宿主
-   尺寸都变，必须重测组高前缀和并强制重排（否则滚动位置仍按旧视口算）。
-   顺序不能反 —— AMLL 分支带 return，排在后面就会被截断。 */
-if (isLyricEngineActive()) { relayoutLyricEngine(); return; }
 if (isAMLLRendererMode() && amllPlayer && amllActive) {
 resizeAMLLPlayer();
 return;
@@ -5190,7 +5191,8 @@ localStorage.setItem('musicPlayerCustomOrder', JSON.stringify(customOrder));
 renderPlaylist();
 }
 function getCurrentPlayingSongName() {
-return currentSongInfo?.name || nowPlayingTitle?.textContent || '未知歌曲';
+/* 歌名走 getNowPlayingTitleText()：跑马灯轨道含两段文本，直读 textContent 会得到重复串 */
+return currentSongInfo?.name || getNowPlayingTitleText() || '未知歌曲';
 }
 function setLyricsBtnIcon(visible) {
 const icon = lyricsToggleBtn.querySelector('i');
@@ -5205,26 +5207,6 @@ const labels = ['翻译 / 罗马音', '仅罗马音', '仅翻译', '隐藏'];
 tooltip.textContent = labels[trState] || '翻译 / 罗马音';
 }
 function applyTranslationRomanState() {
-/* 引擎通路：翻译 / 罗马音的内容来自行对象本身，且引擎在 build() 时才把
-   translatedLyric / romanLyric 写进 .eng-sub。因此开关切换必须**重建行组**
-   才会生效（只改 body 的 tr-hide-* class 对引擎 DOM 无效：那些选择器命中的是
-   旧通路的 .lyric-translation / .lyric-roman）。
-   必须早于下面的 AMLL 分支返回；重建后接 relayout，否则行数变化后
-   滚动位置仍按旧前缀和。 */
-if (isLyricEngineActive() && originalLyricLines.length) {
-const filtered = originalLyricLines.map(line => {
-const copy = { ...line, words: (line.words || []).map(w => ({ ...w })) };
-if (trState === 1 || trState === 3) copy.translatedLyric = '';
-if (trState === 2 || trState === 3) copy.romanLyric = '';
-return copy;
-});
-try {
-lyricEngineController.setLines(filtered);
-relayoutLyricEngine();
-} catch (error) {
-console.warn('[LyricsEngine] 翻译开关重建失败:', error);
-}
-}
 if (isAMLLRendererMode() && amllPlayer && originalLyricLines.length) {
 const filtered = originalLyricLines.map(line => {
 const copy = { ...line };
@@ -5264,7 +5246,6 @@ amllStatus.classList.toggle('hidden', !message || type === 'hidden');
 amllStatus.classList.toggle('error', type === 'error');
 }
 function resetLegacyLyricsRuntime() {
-destroyLyricEngine();
 amLyricsData = [];
 lastLyric = -1;
 lastTitleLyricIndex = -1;
@@ -6483,10 +6464,6 @@ return false;
 }
 }
 function renderLegacyNoLyrics(text = '暂无歌词') {
-/* 引擎必须先销毁：它把 .eng-group 追加在同一个宿主里且不受 innerHTML 之外的
-   清空约束 —— 不先销毁就会出现「暂无歌词」占位 .item 与残留 .eng-group 叠加
-   （同时引擎循环继续空转）。destroy 后再写占位 DOM，中间态也不会两层并存。 */
-destroyLyricEngine();
 deactivateAMLLRenderer({ clearLines: true });
 amLyrics.classList.add('amll-player-host');
 amLyrics.innerHTML = '';
@@ -6500,134 +6477,18 @@ amLyrics.appendChild(div);
 amLyricsData = [];
 setAMLLStatus('', 'hidden');
 }
-function renderLegacyLyricLines(lines, emptyText = '暂无歌词') {
-deactivateAMLLRenderer({ clearLines: true });
-setAMLLStatus('', 'hidden');
-const list = lines || [];
-if (!list.length) { renderLegacyNoLyrics(emptyText); return; }
-if (setupLyricEngine(list)) {
-/* amLyricsData 保持「AMLL 行」形态（毫秒 + isBG/isDuet），供标题歌词、
-   桌面歌词推送、PiP 与无歌词判定复用；但**不挂 ele**——DOM 由引擎持有，
-   旧的 wordSpans 逐字通路对它无效（引擎用 WAAPI）。 */
-amLyricsData = list.map(line => ({
-...line,
-time: (line.startTime || 0) / 1000,
-ele: undefined,
-wordSpans: undefined,
-}));
-lastLyric = -1;
-const ms = Math.round((audioPlayer.currentTime || 0) * 1000);
-lyricEngineController.update(ms, !audioPlayer.paused && !audioPlayer.ended, 0);
-if (!audioPlayer.paused && !audioPlayer.ended) startLyricEngineLoop();
-updatePageTitle();
-return;
-}
-renderLegacyLyricLinesFallback(list, emptyText);
-}
-/* ── Legacy 歌词引擎（对唱 / 背景行 / 重叠时间轴的唯一正确渲染路径）────────
-   为什么要有它：旧的 legacy 通路用「单列前缀高度 + 单活跃行」模型，
-   同一时刻只有一行能被高亮，背景行与对唱行都被降级成普通行 —— TTML 的
-   三类结构信息在渲染层被抹平。引擎（js/lib/lyric-engine.js）用「行组 +
-   嵌套背景行 + 每行独立弹簧」表达它们，且逐行按像素 overscan 剔除。
-   引擎不可用时整体回退到旧实现（renderLegacyLyricLinesFallback），不白屏。 */
-let lyricEngineController = null;
-let lyricEngineRAF = 0;
-let lyricEngineLastFrame = -1;
-function isLyricEngineActive() {
-return !!lyricEngineController;
-}
-function stopLyricEngineLoop() {
-if (lyricEngineRAF) { cancelAnimationFrame(lyricEngineRAF); lyricEngineRAF = 0; }
-lyricEngineLastFrame = -1;
-}
-function startLyricEngineLoop() {
-if (lyricEngineRAF) return;
-const tick = (frameTime) => {
-if (!lyricEngineController) { lyricEngineRAF = 0; return; }
-const delta = lyricEngineLastFrame === -1 ? 0 : Math.min(0.1, (frameTime - lyricEngineLastFrame) / 1000);
-lyricEngineLastFrame = frameTime;
-const currentTime = audioPlayer.currentTime || 0;
-const ms = Math.round(currentTime * 1000);
-const playing = !audioPlayer.paused && !audioPlayer.ended;
-try {
-lyricEngineController.update(ms, playing, delta);
-} catch (error) {
-console.warn('[LyricsEngine] 帧更新失败，停止引擎:', error);
-destroyLyricEngine();
-lyricEngineRAF = 0;
-return;
-}
-/* 标题歌词跟随：旧通路由 updateAMLyricsHighlight 负责，而它已被短路，
-   因此改由本循环承担，否则 legacy 模式下窗口标题不再逐句更新（回归）。 */
-if (playing) {
-const activeIndex = findActiveLyricIndex(currentTime);
-const lyricText = composeTitleLyricText(currentTime, activeIndex);
-if (activeIndex !== lastTitleLyricIndex || lyricText !== lastTitleLyricText) {
-lastTitleLyricIndex = activeIndex;
-lastTitleLyricText = lyricText;
-if (lyricText && lyricText.trim() !== '') document.title = lyricText;
-else updatePageTitle();
-}
-}
-lyricEngineRAF = requestAnimationFrame(tick);
-};
-lyricEngineRAF = requestAnimationFrame(tick);
-}
-function destroyLyricEngine() {
-stopLyricEngineLoop();
-if (lyricEngineController) {
-try { lyricEngineController.destroy(); } catch (_) { /* 已销毁 */ }
-lyricEngineController = null;
-}
-}
-/* 引擎装配：失败返回 false，由调用方回退旧渲染 */
-function setupLyricEngine(lines) {
-const engineApi = window.HarmoniaLyricEngine;
-if (!engineApi || typeof engineApi.mountLyrics !== 'function' || !amLyrics) return false;
-destroyLyricEngine();
-try {
-/* 保留 amll-player-host：它承载 legacy 的字体与基础布局契约
-   （css/lyrics.css 的 body.lyrics-renderer-legacy .amll-player-host{font-family:...}），
-   去掉会让引擎通路换字体（视觉回归）。 */
-amLyrics.classList.remove('lyric-engine-host');
-amLyrics.innerHTML = '';
-lyricEngineController = engineApi.mountLyrics(amLyrics, lines, {
-preset: lyricsAnimationMode,
-});
-applyLyricEnginePresetClass();
-return !!lyricEngineController;
-} catch (error) {
-console.warn('[LyricsEngine] 装配失败，回退旧渲染:', error);
-lyricEngineController = null;
-amLyrics.classList.add('amll-player-host');
-return false;
-}
-}
-function applyLyricEnginePresetClass() {
-if (!amLyrics) return;
-amLyrics.classList.toggle('lyric-engine-performance', lyricsAnimationMode === 'performance');
-amLyrics.classList.toggle('lyric-engine-preview', lyricsAnimationMode === 'preview');
-}
-function applyLyricEnginePreset(mode) {
-applyLyricEnginePresetClass();
-if (lyricEngineController) lyricEngineController.setPreset(mode === 'performance' ? 'performance' : (mode === 'preview' ? 'preview' : 'visual'));
-}
-/* 已经渲染过的歌词重新布局（字号 / 面板尺寸变化后必须重测行高）*/
-function relayoutLyricEngine() {
-if (!lyricEngineController) return;
-try { lyricEngineController.relayout(); } catch (error) { console.warn('[LyricsEngine] relayout 失败:', error); }
-}
-/* 字号 / 尺寸变化后的统一重测入口。
-   两条通路都要覆盖：引擎重测自己的组高前缀和；旧通路重算 lyricsHeightsPrefix。
+/* ── Legacy 歌词渲染（.item + .word-lyric + --p 单通路）────────────────────
+   渲染对唱 / 背景行 / 重叠时间轴的结构字段在数据层保留（isBG / isDuet /
+   isPriorityBg / agent），供桌面歌词与 PiP 复用；DOM 层统一走旧实现。 */
+/* 字号 / 尺寸变化后的统一重测入口（旧通路重算 lyricsHeightsPrefix）。
    防抖 80ms：滑块拖动时 input 高频触发，逐次重测会强制同步布局（掉帧）。
    安全前提：启动时 applySizeScale 就会调一次（此时还没渲染歌词），因此这里必须
-   在「引擎未激活 + 无歌词数据」时静默返回，不能假定已经渲染过。 */
+   在无歌词数据时静默返回，不能假定已经渲染过。 */
 let _lyricsRelayoutTimer = 0;
 function scheduleLyricsRelayout() {
 clearTimeout(_lyricsRelayoutTimer);
 _lyricsRelayoutTimer = setTimeout(() => {
 _lyricsRelayoutTimer = 0;
-if (isLyricEngineActive()) { relayoutLyricEngine(); return; }
 if (amLyricsData.length) {
 LYRICS_OFFSET = calculateLyricsOffset();
 rebuildLyricsMetrics(amLyricsData);
@@ -6636,16 +6497,7 @@ UpdateLyricsLayout(idx, [idx], amLyricsData, 0);
 }
 }, 80);
 }
-/* 引擎循环的播放态接线：与旧通路 (startWordLyricLoop/stopWordLyricLoop) 同款。
-   为什么必须成对：
-   - 只加 play 侧的启动：暂停时循环仍在空转（每帧推进弹簧 + 写样式，白耗 CPU）；
-   - 只加 pause 侧的停止：在**暂停状态**下渲染歌词（切歌 / 切渲染器 / 歌词迟到）时循环
-     从未启动，之后点播放就再没人启动它 —— 歌词与窗口标题会整首冻结。
-   两者必须同时存在，缺一个都会留下上面某种缺陷。 */
-audioPlayer.addEventListener('play', startLyricEngineLoop);
-audioPlayer.addEventListener('pause', stopLyricEngineLoop);
-audioPlayer.addEventListener('ended', stopLyricEngineLoop);
-function renderLegacyLyricLinesFallback(lines, emptyText = '暂无歌词') {
+function renderLegacyLyricLines(lines, emptyText = '暂无歌词') {
 deactivateAMLLRenderer({ clearLines: true });
 amLyrics.classList.add('amll-player-host');
 const legacyLines = (lines || []).map(line => ({
@@ -6841,54 +6693,50 @@ if (!queries.length) return '';
 const cacheKey = `v4::${forceSearch ? 'force' : 'auto'}::${queries.join(' | ')}`;
 if (!bypassCache && neteaseIdResolveCache.has(cacheKey)) return neteaseIdResolveCache.get(cacheKey);
 const cleanName = normalizeNeteaseSearchText(song?.name || song?.songName || song?.title || '');
-const artistCandidates = splitArtistCandidates(song?.artist || song?.artists || song?.singer);
 let lastError = null;
-/* 性能优化：并行发起所有候选查询，减少酷狗源歌词等待（串行 N×latency → 1×latency）。
-   全部返回后分级匹配：先精确歌名，再 artist 严格匹配。 */
-const queryResults = await Promise.allSettled(queries.map(async (query) => {
-  const url = `https://music-api.gdstudio.xyz/api.php?types=search&source=netease&name=${encodeURIComponent(query)}&count=${encodeURIComponent(count)}&pages=1`;
-  /* 优先级 1（预取档）：这是「为拿歌词 ID 而做的辅助搜索」，不该抢占用户点播/搜索的额度。
-     调度器会按 host 并发上限自动排队，因此 6 路候选不再瞬间打满上游。 */
-  const response = await wrappedFetch(url, { _priority: 1 });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const data = await response.json();
-  const items = getNeteaseSearchResultItems(data).filter(item => getNeteaseCandidateId(item));
-  return { query, items };
-}));
-/* 第一轮：精确歌名匹配（所有查询结果中优先找 cleanName 完全相等） */
-const _lcClean = cleanName.toLowerCase();
-for (const r of queryResults) {
-  if (r.status !== 'fulfilled') { lastError = r.reason; continue; }
-  for (const it of r.value.items) {
-    const cn = normalizeNeteaseSearchText(it?.name || it?.songName || it?.title || '').toLowerCase();
-    if (_lcClean && cn === _lcClean) {
-      neteaseIdResolveCache.set(cacheKey, getNeteaseCandidateId(it));
-      console.log('[AMLL] 网易云模糊搜索精确匹配优先:', r.value.query, '=> name=' + cn);
-      return getNeteaseCandidateId(it);
-    }
-  }
+/* 统一走 Harmonia 自有搜索服务：只发一次请求，只取候选关键词中的首个查询。
+ *
+ * 为什么不再扇出 6 路并发：那 6 路此前直连第三方聚合站的搜索接口，
+ * 既打满预取额度，又把歌词链路的可用性绑在一个外部服务上。歌词复搜只需要
+ * 「拿到一个够用的网易云 ID」，多查询兜底并非必要。
+ *
+ * 参数对齐 Harmonia API 的 /search 契约：
+ *   keywords = 首个候选查询、limit = count、type = 1（网易云单曲）。
+ * 响应沿用 getNeteaseSearchResultItems 的多形态兼容（data / result.songs / songs）。
+ *
+ * _priority: 1 —— 这是「为拿歌词 ID 而做的辅助搜索」，属预取档，
+ * 不该抢占用户点播/搜索的额度；调度器按 host 并发上限自动排队。 */
+const query = queries[0];
+const url = new URL('https://api.harmoniamusicplayer.dpdns.org/search');
+url.searchParams.set('keywords', query);
+url.searchParams.set('limit', String(count));
+url.searchParams.set('type', '1');
+let items = [];
+try {
+const response = await wrappedFetch(url.toString(), { _priority: 1 });
+if (!response.ok) throw new Error(`HTTP ${response.status}`);
+const data = await response.json();
+items = getNeteaseSearchResultItems(data).filter(item => getNeteaseCandidateId(item));
+} catch (error) {
+lastError = error;
 }
-/* 第二轮：artist 严格匹配 */
-const _artistSet = new Set(artistCandidates.map(a => a.toLowerCase()));
-if (_artistSet.size > 0) {
-  for (const r of queryResults) {
-    if (r.status !== 'fulfilled') continue;
-    for (const it of r.value.items) {
-      const itemArtists = splitArtistCandidates(getNeteaseCandidateArtistText(it)).map(a => a.toLowerCase());
-      const itemSet = new Set(itemArtists);
-      if (itemSet.size === _artistSet.size && [..._artistSet].every(a => itemSet.has(a))) {
-        neteaseIdResolveCache.set(cacheKey, getNeteaseCandidateId(it));
-        console.log('[AMLL] 网易云搜索 artist 严格匹配:', r.value.query, '=>', getNeteaseCandidateId(it), 'name=' + (it?.name || ''));
-        return getNeteaseCandidateId(it);
-      }
-    }
-  }
+if (items.length) {
+/* 直接取首条：Harmonia /search 已按网易云相关度排序，首条即最优候选。
+   不做歌名/歌手二次筛选 —— 歌名经 normalizeNeteaseSearchText 归一后常与平台方
+   标题（含 (From "…") / Soundtrack Version 等后缀）不字面相等，严格匹配反而
+   会把正确答案筛掉。 */
+const firstId = getNeteaseCandidateId(items[0]);
+if (firstId) {
+neteaseIdResolveCache.set(cacheKey, firstId);
+console.log('[AMLL] Harmonia 搜索命中:', query, '=>', firstId, 'name=' + (items[0]?.name || ''));
+return firstId;
 }
-console.log('[AMLL] 网易云搜索未匹配到完整歌名且 artist 不严格匹配:', queries.join(' | '), '(目标:', cleanName, ')');
+}
+console.log('[AMLL] Harmonia 搜索未返回可用结果:', query, '(目标:', cleanName, ')');
 if (lastError) {
-console.warn('[AMLL] 网易云 ID 匹配失败，已尝试全部查询:', queries, lastError);
+console.warn('[AMLL] 网易云 ID 匹配失败:', query, lastError);
 } else {
-console.warn('[AMLL] 网易云 ID 匹配失败，未返回可用结果:', queries);
+console.warn('[AMLL] 网易云 ID 匹配失败，未返回可用结果:', query);
 }
 neteaseIdResolveCache.set(cacheKey, '');
 return '';
@@ -8616,7 +8464,7 @@ startTrackTransition();
    ② 必须在任何 await 之前 —— 换 src 引起的那次 pause 就在下面的 await 之后，
       晚于它的置位等于没有闸门，切歌会先缩再涨。 */
 if (window.HarmoniaCoverScale) coverRequestTicket = window.HarmoniaCoverScale.notifyPlayRequest();
-nowPlayingTitle.textContent = song.name || '未知歌曲';
+setNowPlayingTitle(song.name || '未知歌曲');
 const songSourceName = getMusicSourceName(song?.source);
 const artistText = toArtistText(song.artist);
 if (nowPlayingArtist) {
@@ -8940,7 +8788,6 @@ right = mid - 1;
 return answer;
 }
 function UpdateLyricsLayout(mainIndex, highlightIndices, data, init = 1) {
-if (isLyricEngineActive()) return;
 if (!Array.isArray(data) || data.length === 0) return;
 pendingLyricsLayout = {
 mainIndex,
@@ -9041,9 +8888,6 @@ ele.__lyricsTransform = targetTransform;
 });
 }
 function updateAMLyricsHighlight(currentTime) {
-/* 引擎接管布局与高亮。注意：它同时是旧通路里「标题歌词跟随」的调用点，
-   短路后该职责已移交 startLyricEngineLoop（见 Step 5），因此这里不会丢失标题更新。 */
-if (isLyricEngineActive()) return;
 if (!amLyricsData.length) return;
 const activeIndex = findActiveLyricIndex(currentTime);
 if (activeIndex === -1 || lastLyric === activeIndex) return;
@@ -9121,9 +8965,8 @@ e.preventDefault();
 e.stopPropagation();
 return;
 }
-/* 两条渲染通路的目标元素不同：引擎是 .eng-group（含嵌套背景行），旧通路是 .item。
-   引擎已把主行起点写进 dataset.time（秒），语义与旧通路一致。 */
-const target = e.target.closest('.item, .eng-group');
+/* 歌词行点击跳转：主行起点写在 dataset.time（秒）。 */
+const target = e.target.closest('.item');
 if (!target) return;
 const t = parseFloat(target.dataset.time);
 if (isNaN(t) || t < 0) return;
@@ -9348,7 +9191,10 @@ await playSong(nextSong, true);
 showError('无法找到下一首歌曲');
 }
 });
-/* 进度条：拖动时只更新视觉位置，松手后才跳转音频 */
+/* 进度条：拖动时只更新视觉位置，松手后才跳转音频。
+   ★ 问题6「拖动不跟手」：旧实现用 mousedown/mousemove —— 触屏上 pointerdown 后浏览器
+   不会派发等价的 mousemove 序列，拖动完全不动。改用 Pointer Events 统一鼠标/触摸/笔：
+   setPointerCapture 后 move 事件始终送达本元素，任何输入方式都逐帧跟随。 */
 let isProgressDragging = false;
 let dragProgressPercent = 0;
 let lastRenderedRemainingSecond = -1;
@@ -9356,40 +9202,37 @@ function updateProgressVisual(percent){
   dragProgressPercent = percent;
   progress.style.width = `${percent}%`;
 }
-progressBar.addEventListener('mousedown', e => {
+function progressPercentFromEvent(e){
+  const rect = progressTrackContainer.getBoundingClientRect();
+  const x = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
+  return rect.width > 0 ? (x / rect.width) * 100 : 0;
+}
+progressTrackContainer.addEventListener('pointerdown', e => {
+  if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
   isProgressDragging = true;
   progressTrackContainer.classList.add('dragging');
-  const rect = progressBar.getBoundingClientRect();
-  const x = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
-  updateProgressVisual((x / rect.width) * 100);
+  try { progressTrackContainer.setPointerCapture(e.pointerId); } catch (_) {}
+  updateProgressVisual(progressPercentFromEvent(e));
   e.preventDefault();
 });
-document.addEventListener('mousemove', e => {
+progressTrackContainer.addEventListener('pointermove', e => {
   if (!isProgressDragging) return;
   e.preventDefault();
-  const rect = progressBar.getBoundingClientRect();
-  const x = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
-  updateProgressVisual((x / rect.width) * 100);
+  updateProgressVisual(progressPercentFromEvent(e));
 });
-document.addEventListener('mouseup', () => {
-  if (isProgressDragging){
-    isProgressDragging = false;
-    progressTrackContainer.classList.remove('dragging');
-    /* 松手时才真正跳转音频 */
-    const dur = audioPlayer.duration;
-    if (dur && !isNaN(dur)){
-      audioPlayer.currentTime = (dragProgressPercent / 100) * dur;
-    }
-  }
-});
-progressBar.addEventListener('click', e => {
-  const rect = progressBar.getBoundingClientRect();
-  const x = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
+function endProgressDrag(e){
+  if (!isProgressDragging) return;
+  isProgressDragging = false;
+  try { progressTrackContainer.releasePointerCapture(e.pointerId); } catch (_) {}
+  progressTrackContainer.classList.remove('dragging');
+  /* 松手时才真正跳转音频 */
   const dur = audioPlayer.duration;
   if (dur && !isNaN(dur)){
-    audioPlayer.currentTime = ((x / rect.width) * 100 / 100) * dur;
+    audioPlayer.currentTime = (dragProgressPercent / 100) * dur;
   }
-});
+}
+progressTrackContainer.addEventListener('pointerup', endProgressDrag);
+progressTrackContainer.addEventListener('pointercancel', endProgressDrag);
 let lastLyricUpdate = 0;
 let _cachedSidebarFill = null;
 function throttledUpdateAMLyricsHighlight(currentTime) {
@@ -9425,17 +9268,6 @@ sendCurrentTimeToDesktop(currentTime);
 });
 audioPlayer.addEventListener('seeked', () => {
 const currentTime = audioPlayer.currentTime || 0;
-if (isLyricEngineActive()) {
-/* 跳转必须强制跳位（不跑弹簧），否则歌词会从旧位置缓慢爬过来 */
-lyricEngineController.seek(Math.round(currentTime * 1000), !audioPlayer.paused && !audioPlayer.ended);
-lastWordLyricTime = -1;
-lastWordLyricLineIndex = -1;
-if (syncDesktopLyricsPip._demoted) syncDesktopLyricsPip._demoted.clear();
-if (syncDesktopLyricsPip._lastFg) syncDesktopLyricsPip._lastFg = null;
-if (syncDesktopLyricsPip._lyricsRef) { syncDesktopLyricsPip._lyricsRef = null; }
-try { if (typeof syncDesktopLyricsPip === 'function') syncDesktopLyricsPip(); } catch (_) {}
-return;
-}
 lastWordLyricTime = -1;
 lastWordLyricLineIndex = -1;
 // ★ 跳转时清空持久化降级表，避免旧背景行在进度回溯后仍然残留
@@ -9558,11 +9390,13 @@ setCollapsedTextAnimated('Harmonia');
 /* 桌面歌词：通知暂停，让对面冻结歌词滚动 */
 sendPlaybackStatusToDesktop(false, audioPlayer.currentTime);
 });
-/* 音量条：点击/拖动轨道同步到透明 range 输入 */
+/* 音量条：点击/拖动轨道同步到透明 range 输入。
+   ★ 问题6：与进度条同因 —— mousedown/mousemove 在触屏上不产生移动序列；
+   改 Pointer Events + setPointerCapture。input 分支去掉 debounce(50ms)（拖动音量断续滞后的来源）。 */
 function seekVolumeFromEvent(e, persist = true){
 const rect = volumeTrackContainer.getBoundingClientRect();
 const x = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
-const vol = x / rect.width;
+const vol = rect.width > 0 ? x / rect.width : 0;
 volumeSlider.value = vol;
 applyMasterVolume(vol); /* 3D 丽音挂图后必须双写混音台增益，否则音量条拖动无效 */
 if (persist) localStorage.setItem('musicPlayerVolume', vol);
@@ -9571,39 +9405,44 @@ if (fill) fill.style.width = (vol * 100) + '%';
 }
 let isVolumeDragging = false;
 let lastDragVolume = null;
-volumeTrackContainer.addEventListener('mousedown', e => {
-isVolumeDragging = true;
-volumeTrackContainer.classList.add('dragging');
-seekVolumeFromEvent(e);
-lastDragVolume = volumeSlider.value;
+volumeTrackContainer.addEventListener('pointerdown', e => {
+  if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+  isVolumeDragging = true;
+  volumeTrackContainer.classList.add('dragging');
+  try { volumeTrackContainer.setPointerCapture(e.pointerId); } catch (_) {}
+  seekVolumeFromEvent(e);
+  lastDragVolume = volumeSlider.value;
+  e.preventDefault();
 });
-document.addEventListener('mousemove', e => {
-if (!isVolumeDragging) return;
-e.preventDefault();
-/* 拖动过程不落盘，仅更新 UI 与音量 */
-seekVolumeFromEvent(e, false);
-lastDragVolume = volumeSlider.value;
+volumeTrackContainer.addEventListener('pointermove', e => {
+  if (!isVolumeDragging) return;
+  e.preventDefault();
+  /* 拖动过程不落盘，仅更新 UI 与音量 */
+  seekVolumeFromEvent(e, false);
+  lastDragVolume = volumeSlider.value;
 });
-document.addEventListener('mouseup', () => {
-if (isVolumeDragging){
-isVolumeDragging = false;
-volumeTrackContainer.classList.remove('dragging');
-/* 松手时统一写入一次 */
-if (lastDragVolume !== null) {
-localStorage.setItem('musicPlayerVolume', parseFloat(lastDragVolume));
-lastDragVolume = null;
+function endVolumeDrag(e){
+  if (!isVolumeDragging) return;
+  isVolumeDragging = false;
+  try { volumeTrackContainer.releasePointerCapture(e.pointerId); } catch (_) {}
+  volumeTrackContainer.classList.remove('dragging');
+  /* 松手时统一写入一次 */
+  if (lastDragVolume !== null) {
+    localStorage.setItem('musicPlayerVolume', parseFloat(lastDragVolume));
+    lastDragVolume = null;
+  }
 }
-}
+volumeTrackContainer.addEventListener('pointerup', endVolumeDrag);
+volumeTrackContainer.addEventListener('pointercancel', endVolumeDrag);
+volumeSlider.addEventListener('input', (e) => {
+  stAbortLoudnessRelease();
+  const vol = parseFloat(e.target.value);
+  applyMasterVolume(vol);
+  localStorage.setItem('musicPlayerVolume', vol);
+  /* 同步更新可视化音量条宽度 */
+  const fill = document.getElementById('volumeFill');
+  if (fill) fill.style.width = (vol * 100) + '%';
 });
-volumeSlider.addEventListener('input', debounce((e) => {
-stAbortLoudnessRelease();
-const vol = parseFloat(e.target.value);
-applyMasterVolume(vol);
-localStorage.setItem('musicPlayerVolume', vol);
-/* 同步更新可视化音量条宽度 */
-const fill = document.getElementById('volumeFill');
-if (fill) fill.style.width = (vol * 100) + '%';
-}, 50));
 menuToggle.addEventListener('click', openSidebar);
 sidebarClose.addEventListener('click', closeSidebar);
 sidebarOverlay.addEventListener('click', closeSidebar);
@@ -9967,52 +9806,94 @@ function updatePlayButtonState() {
  * 标题/歌手新文本下滑淡入 */
 let _trackTransitionTimer = null;
 let _trackCleanupTimer = null;
-/* 歌手/制作人行：限长 + 超长无缝滚动。
+/* 歌曲信息区两行（歌名 / 歌手·制作组）共用的跑马灯。
  * 设计见 docs/superpowers/specs/2026-09-19-artist-marquee-design.md
  *
- * 为什么收口为单一漏斗：该元素的文本写入点分散在 5 处（playSong / 恢复播放 /
- * 智能过渡 / 无缝预加载 / 另一条切歌路径），分散改写必然漏改。
+ * 为什么收口为单一漏斗：两行元素的文本写入点分散（歌手行 5 处、歌名行 4 处，
+ * 覆盖 playSong / 智能过渡 / 无缝预加载 / 另一条切歌路径），分散改写必然漏改。
  *
  * 为什么由 JS 注入关键帧：静态 @keyframes 的百分比是定值，无法同时满足
  * 「速度恒定 30px/s」与「每轮停顿恒为 3s」—— 停顿占比必须随文字长度变化。
+ *
+ * 2026-10-31 同步节奏需求：
+ *   ① 每行滚完一轮后停 holdMs 再进入下一轮（原有行为）；
+ *   ② 两行都在滚动时，先滚完的行停在终点等慢行滚完，然后**共同**停 holdMs，
+ *      再**同时**开始下一轮。
+ * 实现要点：
+ *   - 时序由 pure.js 的 computeSyncedMarqueePair 联合计算：两行共用同一周期
+ *     T = max(滚动时长) + holdMs；快行滚动段占比提前到点、余下时间静止等待。
+ *   - 两行**必须同一帧启动、同一时长** → 合成器时钟保证永远同相位，零 JS 定时器。
+ *     因此 `refreshSongInfoMarquees` 是唯一允许触发两行动画启动的入口；
+ *     setNowPlayingArtist / setNowPlayingTitle 只登记文本并请求一次联合重建。
+ *   - 每行关键帧名唯一（titleScroll/artistScroll）：CSS 关键帧作用域是整个文档，
+ *     同名 @keyframes 会被后写入的定义整体覆盖，两行位移会互相污染。
+ *   - 遮罩「停下不被遮、动了才被遮」：mask 由独立 mask 动画驱动（相位：
+ *     起步无遮罩 → 滚动中两侧渐隐 → 到点前消失 → 停顿全程无遮罩），
+ *     且挂在独立遮罩层 .artist-marquee-mask 上（见 player.css 结构注释：
+ *     track 在合成层上 mask 动画会被 Chromium 丢弃；el 上有入场动画互斥）。
  *
  * 常量可调：改此处即改速/停顿/段间距（段间距须与 CSS .artist-marquee-seg 的
  * margin-right 保持一致，否则每轮衔接处会跳变）。 */
 var ARTIST_MARQUEE_CFG = { speedPxPerSec: 30, holdMs: 3000, gapPx: 48 };
 var ARTIST_MARQUEE_KF_ID = 'harmonia-artist-marquee-kf';
+var TITLE_MARQUEE_KF_ID = 'harmonia-title-marquee-kf';
 var _artistMarqueeLastText = '';
+var _titleMarqueeLastText = '';
+var _songInfoMarqueeFrame = 0;   // 联合重建的去重句柄（rAF id 或 timeout id）
 function prefersReducedMotion() {
   try {
     return typeof window.matchMedia === 'function'
       && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   } catch (_) { return false; }
 }
-function setNowPlayingArtist(text) {
-  var el = document.getElementById('nowPlayingArtist');
-  if (!el) return;
-  _artistMarqueeLastText = text;
-  /* 1) 先还原为纯文本并量宽：white-space:nowrap 下 scrollWidth 即完整文本宽，
-        clientWidth 即限长后的可用宽（无需离屏克隆元素） */
-  el.classList.remove('is-scrolling');
-  el.textContent = text;
-  /* 2) 纯函数判定；HarmoniaLib 缺失或用户偏好减少动效时降级为纯文本 */
-  var lib = (typeof HarmoniaLib !== 'undefined' && HarmoniaLib
-    && typeof HarmoniaLib.computeArtistMarquee === 'function') ? HarmoniaLib : null;
-  if (!lib || prefersReducedMotion()) return;
-  var r = lib.computeArtistMarquee(el.scrollWidth, el.clientWidth, ARTIST_MARQUEE_CFG);
-  if (!r.scrolling) return;
-  /* 3) 关键帧：按固定 id 复用同一 <style> 节点并覆盖内容，不追加（避免长期播放累积） */
-  var st = document.getElementById(ARTIST_MARQUEE_KF_ID);
-  if (!st) {
-    st = document.createElement('style');
-    st.id = ARTIST_MARQUEE_KF_ID;
-    document.head.appendChild(st);
+/* 建轨道并应用关键帧。r 由 computeSyncedMarqueePair 给出本行时序；
+   kfName 必须每行唯一（见上方「同名覆盖」说明）。
+   cycleMs 为共用周期：两行动画时长一致是「同相位」的前提。
+   遮罩相位（独立 mask 动画，挂 wrap 层）：
+     0%      起步：无遮罩（行首完整显示）
+     4%      起步约 1s 内：两侧渐隐就位（滚动中柔化边缘）
+     pct-4%  即将到点：两侧渐隐仍在
+     pct%    到点：无遮罩（停顿期行首文字完整可读）
+     100%    停顿结束：无遮罩（与下一轮 0% 同态，循环零跳变）
+   transform 与 mask-image 必须拆成两条独立动画且 mask 挂独立层：
+   同一条 keyframes / 同一元素上，Chromium 合成层会丢弃 mask 分支（实测）。 */
+function buildRowMarqueeTrack(el, text, kfId, kfName, r, cycleMs) {
+  /* 3) 关键帧：transform 与 mask 各一个 <style> 节点，按固定 id 复用并覆盖内容 */
+  var stT = document.getElementById(kfId);
+  if (!stT) {
+    stT = document.createElement('style');
+    stT.id = kfId;
+    document.head.appendChild(stT);
   }
-  st.textContent = '@keyframes artistScroll{0%{transform:translateX(0)}'
-    + r.keyframePct + '%{transform:translateX(-' + r.distance + 'px)}'
+  var kfMaskId = kfId + '-mask';
+  var stM = document.getElementById(kfMaskId);
+  if (!stM) {
+    stM = document.createElement('style');
+    stM.id = kfMaskId;
+    document.head.appendChild(stM);
+  }
+  var MASK_ON = '-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 24px,#000 calc(100% - 24px),transparent 100%);mask-image:linear-gradient(90deg,transparent 0,#000 24px,#000 calc(100% - 24px),transparent 100%);-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat';
+  var MASK_OFF = '-webkit-mask-image:none;mask-image:none';
+  /* transform 关键帧：滚动段 0% → pct%；pct% → 100% 保持终点位移 */
+  stT.textContent = '@keyframes ' + kfName + '{0%{transform:translateX(0)}'
+    + r.pct + '%{transform:translateX(-' + r.distance + 'px)}'
     + '100%{transform:translateX(-' + r.distance + 'px)}}';
-  /* 4) 两段轨道，第二段对读屏隐藏（避免同一份名单被念两遍） */
+  /* mask 关键帧：mask-image 在关键帧间 none↔gradient 属离散插值（50% 处切换），
+     淡入/淡出窗口各占周期 4%，切换发生在文字离边缘较远处，不突兀。 */
+  var fadeIn = Math.min(4, r.pct / 2);
+  var fadeOut = Math.max(r.pct - 4, r.pct / 2);
+  stM.textContent = '@keyframes ' + kfName + 'Mask{0%{' + MASK_OFF + '}'
+    + fadeIn + '%{' + MASK_ON + '}'
+    + fadeOut + '%{' + MASK_ON + '}'
+    + r.pct + '%{' + MASK_OFF + '}'
+    + '100%{' + MASK_OFF + '}}';
+  /* 4) 三层结构：el（限宽裁剪）> wrap（mask 动画层）> track（transform 滚动层）。
+     两段轨道，第二段对读屏隐藏（避免同一份名单被念两遍）。
+     停顿相位（transform=-distance）时 seg2 恰好回到 x=0 —— 与滚动起点 seg1 的
+     位置完全一致，视觉上就是「文字停在行首」。 */
   el.textContent = '';
+  var wrap = document.createElement('span');
+  wrap.className = 'artist-marquee-mask';
   var track = document.createElement('span');
   track.className = 'artist-marquee';
   for (var i = 0; i < 2; i++) {
@@ -10022,9 +9903,104 @@ function setNowPlayingArtist(text) {
     if (i) seg.setAttribute('aria-hidden', 'true');
     track.appendChild(seg);
   }
-  el.appendChild(track);
+  wrap.appendChild(track);
+  el.appendChild(wrap);
   el.classList.add('is-scrolling');
-  track.style.animation = 'artistScroll ' + r.totalMs + 'ms linear infinite';
+  /* 两条动画分挂两层（wrap / track），同 duration 同起点，相位由 cycleMs 对应 */
+  track.style.animation = kfName + ' ' + cycleMs + 'ms linear infinite';
+  wrap.style.animation = kfName + 'Mask ' + cycleMs + 'ms linear infinite';
+}
+/* 把两行元素还原为纯文本态（不滚动）。
+ * 返回各行 { el, text } 供量宽；文本为空的行跳过（无内容可量）。 */
+function collectMarqueeRows() {
+  var rows = [];
+  var tEl = document.getElementById('nowPlayingTitle');
+  if (tEl && _titleMarqueeLastText) {
+    tEl.classList.remove('is-scrolling');
+    tEl.textContent = _titleMarqueeLastText;
+    rows.push({ el: tEl, text: _titleMarqueeLastText });
+  } else if (tEl) {
+    tEl.classList.remove('is-scrolling');
+  }
+  var aEl = document.getElementById('nowPlayingArtist');
+  if (aEl && _artistMarqueeLastText) {
+    aEl.classList.remove('is-scrolling');
+    aEl.textContent = _artistMarqueeLastText;
+    rows.push({ el: aEl, text: _artistMarqueeLastText });
+  } else if (aEl) {
+    aEl.classList.remove('is-scrolling');
+  }
+  return rows;
+}
+/* 两行跑马灯联合重建的唯一入口：量宽 → 联合时序 → 同帧启动。
+ * 单行需要滚动时行为与旧版完全一致（该行滚动段占满整周期 = 滚完停 holdMs）；
+ * 两行都需要滚动时共用周期，快行提前到点等待（需求 ②）。
+ * HarmoniaLib 缺失或用户偏好减少动效时整体降级为纯文本。 */
+function refreshSongInfoMarquees() {
+  var rows = collectMarqueeRows();
+  var lib = (typeof HarmoniaLib !== 'undefined' && HarmoniaLib
+    && typeof HarmoniaLib.computeSyncedMarqueePair === 'function') ? HarmoniaLib : null;
+  if (!rows.length || !lib || prefersReducedMotion()) return;
+
+  /* 量宽：white-space:nowrap 下 scrollWidth 即完整文本宽，clientWidth 即限长后的可用宽 */
+  var r = lib.computeSyncedMarqueePair(rows.map(function (row) {
+    return { textW: row.el.scrollWidth, viewportW: row.el.clientWidth };
+  }), ARTIST_MARQUEE_CFG);
+  if (!r.scrolling) return;
+
+  /* 关键帧名每行唯一；kfId 与行序对应（rows[0]=歌名、rows[1]=歌手，见 collectMarqueeRows）。
+     r.rows 只含需要滚动的行且可能已剔除部分行（如「短歌名 + 长歌手」时只余歌手），
+     必须按 r.rows[i].index（原始传入下标）对齐元素——按数组序取会把歌手的时序
+     挂到歌名元素上（移动端「短歌名也滚动、长歌手不滚」的根因）。 */
+  var kfNames = ['titleScroll', 'artistScroll'];
+  var kfIds = [TITLE_MARQUEE_KF_ID, ARTIST_MARQUEE_KF_ID];
+  for (var i = 0; i < r.rows.length; i++) {
+    var rr = r.rows[i];
+    var row = rows[rr.index];
+    if (!row) continue;
+    buildRowMarqueeTrack(row.el, row.text, kfIds[rr.index], kfNames[rr.index], rr, r.cycleMs);
+  }
+}
+/* setNowPlayingArtist / setNowPlayingTitle 只登记文本 + 请求一次联合重建。
+ * rAF 合并同一帧内的多次请求（切歌路径常连续写两行）；
+ * rAF 不可用时退化为 0ms timeout。量宽必须在布局生效后进行，故不同步执行。 */
+function requestSongInfoMarqueeRefresh() {
+  if (_songInfoMarqueeFrame) return;
+  if (typeof requestAnimationFrame === 'function') {
+    _songInfoMarqueeFrame = requestAnimationFrame(function () {
+      _songInfoMarqueeFrame = 0;
+      refreshSongInfoMarquees();
+    });
+  } else {
+    _songInfoMarqueeFrame = setTimeout(function () {
+      _songInfoMarqueeFrame = 0;
+      refreshSongInfoMarquees();
+    }, 0);
+  }
+}
+function setNowPlayingArtist(text) {
+  var el = document.getElementById('nowPlayingArtist');
+  if (!el) return;
+  _artistMarqueeLastText = text;
+  requestSongInfoMarqueeRefresh();
+}
+/* 歌名行漏斗：与歌手行同款「限长 + 超长无缝滚动」。
+ * 写入点全部走这里（playSong / 智能过渡 / 无缝预加载 / 另一条切歌路径），
+ * 读取纯文本一律走 getNowPlayingTitleText()（轨道含两段文本，直读 textContent 会得到重复串）。 */
+function setNowPlayingTitle(text) {
+  var el = document.getElementById('nowPlayingTitle');
+  if (!el) return;
+  _titleMarqueeLastText = text;
+  requestSongInfoMarqueeRefresh();
+}
+function getNowPlayingTitleText() {
+  /* 跑马灯轨道含两段相同文本，直接读 el.textContent 会得到「歌名歌名」，
+     故滚动中必须经轨道结构取第一段还原纯文本。 */
+  var el = document.getElementById('nowPlayingTitle');
+  if (!el) return '';
+  var seg = el.querySelector('.artist-marquee-seg');
+  if (seg) return seg.textContent;
+  return el.textContent;
 }
 /* 歌曲过渡动画开关：默认开启 */
 function isTrackTransitionEnabled() {
@@ -11499,9 +11475,11 @@ if (activeContent) activeContent.classList.add('active');
 });
 });
 window.addEventListener('resize', debounce(() => {
+/* 歌名/歌手跑马灯按容器宽联合重算：设备旋转/窗口缩放后可用宽度变化，
+   原先「不滚动」的可能需要滚动、原先滚动的位移距离与两行同步周期也要跟着变。
+   两个 set* 只登记文本，实际量宽与建轨统一走 refreshSongInfoMarquees。 */
 if (_artistMarqueeLastText) setNowPlayingArtist(_artistMarqueeLastText);
-/* 歌名跑马灯同样按容器宽重算：设备旋转/窗口缩放后可用宽度变化，
-   原先「不滚动」的可能需要滚动、原先滚动的位移距离也要跟着变。 */
+if (_titleMarqueeLastText) setNowPlayingTitle(_titleMarqueeLastText);
 applyIslandTitleMarquee();
 LYRICS_OFFSET = calculateLyricsOffset();
 if (amLyricsData.length > 0 && lastLyric >= 0) {
@@ -11867,8 +11845,9 @@ isLoadingMv = false;
 }
 }
 function openMvModal() {
-const songName = nowPlayingTitle.textContent !== '歌曲标题'
-? nowPlayingTitle.textContent
+/* 歌名走 getNowPlayingTitleText()：跑马灯轨道含两段文本，直读 textContent 会得到重复串 */
+const songName = getNowPlayingTitleText() !== '歌曲标题'
+? getNowPlayingTitleText()
 : '未播放歌曲';
 const artist = currentSongInfo.artist || '';
 mvModalTitle.textContent = `${songName} 的 MV`;
@@ -11887,8 +11866,9 @@ function closeMvModal() {
 mvModalOverlay.classList.remove('active');
 }
 function handleFetchMv() {
-const songName = nowPlayingTitle.textContent !== '歌曲标题'
-? nowPlayingTitle.textContent
+/* 歌名走 getNowPlayingTitleText()：跑马灯轨道含两段文本，直读 textContent 会得到重复串 */
+const songName = getNowPlayingTitleText() !== '歌曲标题'
+? getNowPlayingTitleText()
 : '未播放歌曲';
 const artist = currentSongInfo.artist || '';
 if (songName === '未播放歌曲' || !artist) {
@@ -13956,7 +13936,7 @@ currentSongData = nextSong;
 currentSongInfo = { name: nextSong.name || '未知歌曲', artist: srcName + ' · ' + at, album: nextSong.album || '', source: srcName };
 window.__lastSongInfo = currentSongInfo;
 currentPlaylistIdx = getPlaylistIndexById(nextSong.id);
-if (nowPlayingTitle) nowPlayingTitle.textContent = nextSong.name || '未知歌曲';
+if (nowPlayingTitle) setNowPlayingTitle(nextSong.name || '未知歌曲');
 if (nowPlayingArtist) setNowPlayingArtist(currentSongInfo.artist);
 startTrackTransition();
 updatePlayButtonState();
@@ -14697,7 +14677,7 @@ source: xfSourceName
 };
 window.__lastSongInfo = currentSongInfo;
 currentPlaylistIdx = getPlaylistIndexById(upcomingId);
-if (nowPlayingTitle) nowPlayingTitle.textContent = upcomingSong.name || '未知歌曲';
+if (nowPlayingTitle) setNowPlayingTitle(upcomingSong.name || '未知歌曲');
 if (nowPlayingArtist) setNowPlayingArtist(currentSongInfo.artist);
 startTrackTransition();
 /* 新封面就绪后统一过渡（预加载完成 → 旧图淡出 → 新图淡入） */
@@ -14823,7 +14803,7 @@ const remaining = duration - currentTime;
 	  return;
 	}
 	requestLyricsOnlyForSong(nextSong).catch(() => {});
-	nowPlayingTitle.textContent = nextSong.name || '未知歌曲';
+	setNowPlayingTitle(nextSong.name || '未知歌曲');
 const sn = getMusicSourceName(nextSong?.source);
 const at = toArtistText(nextSong.artist);
 if (nowPlayingArtist) setNowPlayingArtist(sn + ' · ' + at);
@@ -15136,132 +15116,341 @@ showDynamicIslandToast('歌词缓存已清空', 1500);
   ui.addEventListener('mouseenter', () => clearTimeout(hideTimer));
 })();
 
-function generateShareCard() {
-const canvas = posterCanvas; if (!canvas) return;
-const ctx = canvas.getContext('2d'); const W = 1080, H = 1920;
-ctx.clearRect(0, 0, W, H);
-const bgG = ctx.createLinearGradient(0, 0, 0, H);
-bgG.addColorStop(0, '#141418');
-bgG.addColorStop(0.3, '#0e0e12');
-bgG.addColorStop(0.7, '#0e0e12');
-bgG.addColorStop(1, '#141418');
-ctx.fillStyle = bgG; ctx.fillRect(0, 0, W, H);
-let accentA = '#ff2d55', accentB = '#ff6b8a';
-try {
-if (albumArt && albumArt.src && !albumArt.src.includes('data:image/gif')) {
-const tmp = document.createElement('canvas'); tmp.width = 64; tmp.height = 64;
-const tc = tmp.getContext('2d'); tc.drawImage(albumArt, 0, 0, 64, 64);
-const px = tc.getImageData(32, 32, 1, 1).data;
-if (px[3] > 0) {
-accentA = `rgb(${px[0]},${px[1]},${px[2]})`;
-accentB = `rgb(${Math.min(255,px[0]+60)},${Math.min(255,px[1]+40)},${Math.min(255,px[2]+80)})`;
+/* ================= 分享卡片（三模板）=================
+ * 与旧实现的差别：
+ * 1) 绘制前 await 字体就绪 —— canvas 的 font 一旦解析到后备字体就会固化字形，
+ *    字体随后加载完成也不会重排（旧实现完全没有这一步，导致同一张卡片在
+ *    不同网络条件下观感不一致）。
+ * 2) 封面跨域时不再画"渐变色块 + Font Awesome 音符字符"，改为经自建 CORS 代理
+ *    重新取图（实测可返回 ACAO，画布不被污染），代理也失败时才降级为配色版。
+ * 3) 三套模板各自固定尺寸，不再强行 9:16。
+ * 绘制逻辑在 js/lib/share-cards.js，本文件只负责取数据、等字体、导出。
+ */
+const SHARE_TEMPLATE_KEY = 'harmoniaShareTemplate';
+const SHARE_FONTS = [
+  '600 64px "PingFangSC-Semibold"',
+  '400 64px "PingFangSC-Regular"',
+  '600 64px "SFPro-Semibold"',
+  '400 64px "SFPro-Regular"',
+];
+let _shareFontsPromise = null;
+/* 当前选中的模板 id，从 localStorage 恢复。
+   必须包 try：隐私模式/存储被禁时顶层 localStorage 访问会抛异常，
+   而这是顶层代码，未捕获会让整个 main.js 停止执行（整站白屏）。 */
+let shareTemplateId = (() => {
+  try { return localStorage.getItem(SHARE_TEMPLATE_KEY) || 'lyric'; } catch (_) { return 'lyric'; }
+})();
+
+/* 字体就绪只做一次，后续切换模板复用同一个 Promise。 */
+function ensureShareFontsReady() {
+  if (_shareFontsPromise) return _shareFontsPromise;
+  _shareFontsPromise = (async () => {
+    try {
+      if (!document.fonts) return;
+      await document.fonts.ready;
+      await Promise.all(SHARE_FONTS.map((f) => document.fonts.load(f).catch(() => {})));
+    } catch (e) {
+      console.warn('[ShareCard] 字体就绪等待失败，继续绘制:', e?.message || e);
+    }
+  })();
+  return _shareFontsPromise;
 }
+
+/* 从封面取主色。与旧实现的差别：旧代码只把颜色用在 alpha 0.12 的光斑上，
+   肉眼几乎不可见；这里返回已提亮的颜色，可以直接当主色使用。 */
+function extractCoverAccent(img) {
+  const SC = window.HarmoniaShareCards;
+  const fallback = SC ? SC.normalizeAccent([255, 45, 85]) : [255, 45, 85];
+  if (!SC || !img || !img.naturalWidth) return fallback;
+  try {
+    const n = 24;
+    const tmp = document.createElement('canvas');
+    tmp.width = n; tmp.height = n;
+    const tc = tmp.getContext('2d', { willReadFrequently: true });
+    tc.drawImage(img, 0, 0, n, n);
+    const data = tc.getImageData(0, 0, n, n).data;
+    let best = null, bestScore = -1;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
+      if (a < 200) continue;
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+      const sat = mx === 0 ? 0 : (mx - mn) / mx;
+      const score = sat * 2 + (mx / 255);
+      if (score > bestScore) { bestScore = score; best = [r, g, b]; }
+    }
+    return SC.normalizeAccent(best || [255, 45, 85]);
+  } catch (_) {
+    return fallback;
+  }
 }
-} catch (_) {}
-ctx.globalAlpha = 0.12;
-const g1 = ctx.createRadialGradient(W*0.72, H*0.22, 40, W*0.72, H*0.22, 520);
-g1.addColorStop(0, accentA); g1.addColorStop(1, 'transparent');
-ctx.fillStyle = g1; ctx.fillRect(0, 0, W, H);
-const g2 = ctx.createRadialGradient(W*0.28, H*0.72, 40, W*0.28, H*0.72, 520);
-g2.addColorStop(0, accentB); g2.addColorStop(1, 'transparent');
-ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H);
-ctx.globalAlpha = 1;
-ctx.fillStyle = 'rgba(255,255,255,0.92)';
-ctx.font = 'bold 54px "SFPro-Semibold","PingFangSC-Semibold",-apple-system,sans-serif';
-ctx.textAlign = 'left';
-ctx.fillText('Harmonia', 100, 108);
-ctx.fillStyle = 'rgba(255,255,255,0.4)';
-ctx.font = '24px "SFPro-Regular","PingFangSC-Regular",-apple-system,sans-serif';
-ctx.fillText('音乐播放器', 100, 148);
-ctx.strokeStyle = 'rgba(255,255,255,0.1)';
-ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(100, 170); ctx.lineTo(W - 100, 170); ctx.stroke();
-const covS = 520, covX = (W - covS) / 2, covY = 260, covR = 44;
-ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 70; ctx.shadowOffsetY = 24;
-ctx.beginPath();
-ctx.moveTo(covX+covR, covY); ctx.lineTo(covX+covS-covR, covY);
-ctx.arcTo(covX+covS, covY, covX+covS, covY+covR, covR);
-ctx.lineTo(covX+covS, covY+covS-covR); ctx.arcTo(covX+covS, covY+covS, covX+covS-covR, covY+covS, covR);
-ctx.lineTo(covX+covR, covY+covS); ctx.arcTo(covX, covY+covS, covX, covY+covS-covR, covR);
-ctx.lineTo(covX, covY+covR); ctx.arcTo(covX, covY, covX+covR, covY, covR);
-ctx.closePath(); ctx.save(); ctx.clip();
-let covOk = false;
-if (albumArt && albumArt.src && !albumArt.src.includes('data:image/gif')) {
-try {
-const img = new Image(); img.crossOrigin = 'anonymous'; img.src = albumArt.src;
-if (img.complete && img.naturalWidth > 0) {
-/* 跨域污染探测：先在临时小画布画 1px 并读回；若抛 SecurityError 说明该图会污染画布
-（画布一旦被污染，后续 toDataURL/toBlob 全部抛异常），此时回退为本地渐变封面而不报错 */
-try {
-const probe = document.createElement('canvas'); probe.width = 1; probe.height = 1;
-const pc = probe.getContext('2d');
-pc.drawImage(img, 0, 0, 1, 1);
-pc.getImageData(0, 0, 1, 1);
-ctx.drawImage(img, covX, covY, covS, covS);
-covOk = true;
-} catch (_) { covOk = false; }
+
+/* 探测封面能否安全导出：先在 1x1 画布上画一下再读回，
+   抛 SecurityError 说明该图会污染画布（此后 toBlob/toDataURL 全部失败）。
+   这是浏览器的 canvas 安全策略，与版权无关。 */
+function isCoverExportable(img) {
+  if (!img || !img.naturalWidth) return false;
+  try {
+    const probe = document.createElement('canvas');
+    probe.width = 1; probe.height = 1;
+    const pc = probe.getContext('2d');
+    pc.drawImage(img, 0, 0, 1, 1);
+    pc.getImageData(0, 0, 1, 1);
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
-} catch (_) {}
+
+/* 把跨域封面经自建 CORS 代理取成「可安全绘入 canvas」的图片。
+ *
+ * 为什么需要它：封面托管在网易云/酷狗 CDN 上，若响应没有
+ * Access-Control-Allow-Origin，直接 new Image() 加载的图一旦 drawImage
+ * 进 canvas 就会污染画布，toBlob/toDataURL 抛 SecurityError。
+ * 项目已有自建代理（与歌词/智能过渡用的是同一个），实测它给图片响应
+ * 返回 Access-Control-Allow-Origin: *，因此配上 crossOrigin='anonymous'
+ * 加载后画布不会被污染，封面可以正常画进分享卡。
+ *
+ * 实测（1080x1080 封面，headless Chrome）：
+ *   直连            -> 加载成功但导出 SecurityError
+ *   代理+crossOrigin -> 加载 1.9MB / 导出 2.9MB PNG / 约 100ms
+ *
+ * 注意必须「先绑事件再赋 src」：先设 src 再绑 onload 会因图片在
+ * 微任务里就已命中缓存而错过事件，导致误判为超时。
+ *
+ * 返回 Promise<HTMLImageElement|null>，失败返回 null 由调用方降级。 */
+/* 把封面取成「可安全绘入 canvas」的图片。
+ *
+ * 为什么需要它：主 <img id="albumArt"> 元素没有 crossorigin 属性，
+ * 以 no-cors 模式加载，一旦 drawImage 进 canvas 就会污染画布，
+ * toBlob/toDataURL 抛 SecurityError。
+ * （注意：这不是版权问题，是浏览器的 canvas 同源安全策略。）
+ *
+ * 做法：fetch 拿到字节 -> Blob -> objectURL。blob: URL 是同源的，
+ * 从原理上不可能污染画布，比给 <img> 加 crossorigin 更可靠 ——
+ * 后者依赖源站返回的 ACAO，且加载失败时难区分是网络问题还是 CORS 问题。
+ *
+ * 两条路径（实测均可行，2026-10-31）：
+ *   直连：网易云 p*.music.126.net / 酷狗 imge.kugou.com 原生返回 ACAO:*
+ *   代理：https://cors.harmoniamusicplayer.dpdns.org/api/proxy?url= 是项目自建，
+ *         与歌词/智能过渡用的是同一个，实测对图片也返回 ACAO:*
+ * 直连优先（少一跳、更快），失败再走代理。
+ *
+ * 返回 Promise<HTMLImageElement|null>，失败返回 null 由调用方降级。 */
+const SHARE_COVER_PROXY = 'https://cors.harmoniamusicplayer.dpdns.org/api/proxy?url=';
+const SHARE_COVER_FETCH_TIMEOUT = 8000;
+
+function fetchCoverAsImage(url, timeoutMs) {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = setTimeout(() => { try { controller?.abort(); } catch (_) {} }, timeoutMs);
+  return fetch(url, {
+    mode: 'cors',
+    credentials: 'omit',
+    cache: 'force-cache',
+    signal: controller ? controller.signal : undefined,
+  })
+    .then((res) => (res.ok ? res.blob() : null))
+    .then((blob) => {
+      /* 代理可能把错误页当 200 返回 HTML，用 MIME 过滤 */
+      if (!blob || !/^image\//.test(blob.type || '')) return null;
+      const objUrl = URL.createObjectURL(blob);
+      const img = new Image();
+      return new Promise((resolve) => {
+        img.onload = () => {
+          /* 不在 onload 里 revoke：图片可能还被绘制流程引用，
+             交给 GC 或下一次替换时回收（量很小，不值得为它加复杂度） */
+          resolve(img.naturalWidth > 0 ? img : null);
+        };
+        img.onerror = () => { URL.revokeObjectURL(objUrl); resolve(null); };
+        img.src = objUrl;
+      });
+    })
+    .catch(() => null)
+    .finally(() => clearTimeout(timer));
 }
-if (!covOk) {
-const pg = ctx.createLinearGradient(covX, covY, covX+covS, covY+covS);
-pg.addColorStop(0, accentA); pg.addColorStop(1, accentB);
-ctx.fillStyle = pg; ctx.fillRect(covX, covY, covS, covS);
-ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.font = '110px "Font Awesome 6 Free"';
-ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-ctx.fillText('\uf001', covX+covS/2, covY+covS/2);
+
+async function loadCoverViaProxy(url) {
+  if (!url || !/^https?:\/\//i.test(url)) return null;
+  /* ① 直连（封面 CDN 实测原生带 ACAO） */
+  const direct = await fetchCoverAsImage(url, SHARE_COVER_FETCH_TIMEOUT);
+  if (direct) return direct;
+  /* ② 自建代理兜底 */
+  const proxied = await fetchCoverAsImage(
+    SHARE_COVER_PROXY + encodeURIComponent(url),
+    SHARE_COVER_FETCH_TIMEOUT,
+  );
+  return proxied || null;
 }
-ctx.restore(); ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
-ctx.strokeStyle = 'rgba(255,255,255,0.1)'; ctx.lineWidth = 1.5; ctx.beginPath();
-ctx.moveTo(covX+covR, covY); ctx.lineTo(covX+covS-covR, covY);
-ctx.arcTo(covX+covS, covY, covX+covS, covY+covR, covR);
-ctx.lineTo(covX+covS, covY+covS-covR); ctx.arcTo(covX+covS, covY+covS, covX+covS-covR, covY+covS, covR);
-ctx.lineTo(covX+covR, covY+covS); ctx.arcTo(covX, covY+covS, covX, covY+covS-covR, covR);
-ctx.lineTo(covX, covY+covR); ctx.arcTo(covX, covY, covX+covR, covY, covR);
-ctx.closePath(); ctx.stroke();
-const sn = currentSongInfo?.name || '未知歌曲';
-const an = (currentSongInfo?.artist || '未知歌手').replace(/^[^·]*·\s*/, '');
-const infoY = covY + covS + 56;
-ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.font = 'bold 46px "SFPro-Semibold","PingFangSC-Semibold",-apple-system,sans-serif'; ctx.textAlign = 'center';
-ctx.fillText(sn.length > 16 ? sn.substring(0, 15) + '…' : sn, W/2, infoY);
-ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = '28px "SFPro-Regular","PingFangSC-Regular",-apple-system,sans-serif';
-ctx.fillText(an, W/2, infoY + 56);
-const shareY = infoY + 120;
-ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '30px "SFPro-Regular","PingFangSC-Regular",-apple-system,sans-serif';
-ctx.fillText('我在 Harmonia 发现一首好歌！', W/2, shareY);
-ctx.fillText('快来跟我一起听 🎵', W/2, shareY + 46);
-const sepY = shareY + 100;
-ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(140, sepY); ctx.lineTo(W-140, sepY); ctx.stroke();
-const now = new Date();
-ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.font = '22px "SFPro-Regular","PingFangSC-Regular",-apple-system,sans-serif';
-ctx.fillText('分享时间：' + now.toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric'}) + ' ' + now.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}), W/2, sepY + 52);
-const footerY = H - 140;
-ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(140, footerY); ctx.lineTo(W-140, footerY); ctx.stroke();
-ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.font = '20px "SFPro-Regular","PingFangSC-Regular",-apple-system,sans-serif';
-ctx.fillText('Harmonia Music Player', W/2, footerY + 44);
-ctx.fillStyle = accentA; ctx.beginPath(); ctx.arc(W/2-80, footerY+40, 3.5, 0, Math.PI*2); ctx.fill();
-ctx.fillStyle = accentB; ctx.beginPath(); ctx.arc(W/2+80, footerY+40, 3.5, 0, Math.PI*2); ctx.fill();
+
+/* 组装渲染环境。所有字段缺失时都给出安全的兜底值，渲染器不必再判空。 */
+function buildShareEnv(templateId) {
+  const SC = window.HarmoniaShareCards;
+  const tpl = (SC?.TEMPLATES || []).find((t) => t.id === templateId) || SC?.TEMPLATES?.[0];
+  const cover = (albumArt && albumArt.src && !albumArt.src.includes('data:image/gif')) ? albumArt : null;
+  const now = new Date();
+
+  /* 歌词：取当前播放位置附近的连续行 */
+  let lyricLines = [];
+  let lyricProgress = 0.62;
+  try {
+    const now0 = audioPlayer?.currentTime || 0;
+    const idx = findActiveLyricIndex(now0);
+    const texts = (amLyricsData || []).map((l) => l?.text || '');
+    lyricLines = SC.pickLyricLines(texts, idx, 3);
+
+    /* 逐字填充的进度必须按「这几行歌词自己的时间区间」算，不能拿整首歌的
+       currentTime/duration —— 后者在歌曲开头会把前 8% 的字点亮、其余全暗，
+       视觉上像是"歌词被吃掉一半"。取选中行的首行起点到末行结束，
+       并把当前播放时刻映射到该区间内。 */
+    if (lyricLines.length && Array.isArray(amLyricsData) && amLyricsData.length) {
+      /* 找到这几行在原始数组中的位置（pickLyricLines 会跳过空行，需按文本重定位） */
+      const firstText = lyricLines[0];
+      let startIdx = -1;
+      for (let k = Math.max(0, idx - 2); k < Math.min(amLyricsData.length, idx + 6); k += 1) {
+        if ((amLyricsData[k]?.text || '').trim() === firstText) { startIdx = k; break; }
+      }
+      if (startIdx >= 0) {
+        const startSec = Number(amLyricsData[startIdx]?.time);
+        /* 末行结束 = 第 (startIdx + lyricLines.length) 行的时间，找不到则用 duration */
+        const endLineIdx = Math.min(amLyricsData.length - 1, startIdx + lyricLines.length);
+        let endSec = Number(amLyricsData[endLineIdx]?.time);
+        if (!isFinite(endSec) || endSec <= startSec) {
+          endSec = isFinite(audioPlayer?.duration) && audioPlayer.duration > 0
+            ? audioPlayer.duration : startSec + 10;
+        }
+        if (isFinite(startSec) && endSec > startSec) {
+          lyricProgress = Math.max(0, Math.min(1, (now0 - startSec) / (endSec - startSec)));
+        }
+      }
+    }
+  } catch (_) { lyricLines = []; }
+
+  return {
+    width: tpl.width,
+    height: tpl.height,
+    song: {
+      name: currentSongInfo?.name || '未知歌曲',
+      artist: (currentSongInfo?.artist || '').replace(/^[^·]*·\s*/, ''),
+      album: currentSongInfo?.album || '',
+    },
+    cover,
+    coverUsable: isCoverExportable(cover),
+    lyricLines,
+    lyricProgress,
+    accent: extractCoverAccent(cover),
+    dateLabel: now.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' }),
+    plays: (harmoniaStats?.playCount && currentPlayingId && harmoniaStats.playCount[currentPlayingId]) || 0,
+  };
 }
-function openPosterModal() { if (!posterModalOverlay) return; generateShareCard(); posterModalOverlay.classList.add('active'); }
+
+/* 按模板尺寸重建画布并绘制。async 因为要等字体、可能要等代理取图。 */
+async function renderShareCard(templateId) {
+  const SC = window.HarmoniaShareCards;
+  if (!SC || !posterCanvas) return;
+  const tpl = SC.TEMPLATES.find((t) => t.id === templateId) || SC.TEMPLATES[0];
+  shareTemplateId = tpl.id;
+  try { localStorage.setItem(SHARE_TEMPLATE_KEY, tpl.id); } catch (_) {}
+
+  /* 画布尺寸必须与模板一致，否则预览比例和导出的图都会错 */
+  if (posterCanvas.width !== tpl.width || posterCanvas.height !== tpl.height) {
+    posterCanvas.width = tpl.width;
+    posterCanvas.height = tpl.height;
+  }
+  posterCanvas.style.aspectRatio = tpl.width + ' / ' + tpl.height;
+
+  await ensureShareFontsReady();
+
+  const ctx = posterCanvas.getContext('2d');
+  const env = buildShareEnv(tpl.id);
+
+  /* 封面处理（三级）：
+     1 当前封面本来就能导出 -> 直接用，零额外网络
+     2 不能导出 -> 经自建 CORS 代理重取一份可绘制的图（实测可行）
+     3 代理也失败 -> 渲染器内部走配色渐变兜底，并如实告知原因
+     第 2 步是修掉旧实现的关键：以前探测到污染就立刻降级，
+     实际上项目早就有能返回 ACAO 的代理，封面完全取得回来。 */
+  if (env.cover && !env.coverUsable) {
+    const proxied = await loadCoverViaProxy(env.cover.src);
+    if (proxied) {
+      env.cover = proxied;
+      env.coverUsable = true;
+      /* 主色也要按代理图重算：原图取色同样受污染限制 */
+      env.accent = extractCoverAccent(proxied);
+    }
+  }
+
+  try {
+    tpl.render(ctx, env);
+    /* 走到这里仍不可用，说明代理也没成功。
+       文案必须说清是「跨域限制」而不是「版权」—— 后者会让人以为图片有法律问题。 */
+    if (env.cover && !env.coverUsable) {
+      showDynamicIslandToast('封面跨域受限，已用配色版替代', 2600);
+    }
+  } catch (e) {
+    console.error('[ShareCard] 渲染失败:', e);
+    showError('分享卡片生成失败，请重试', 2500);
+  }
+}
+
+async function openPosterModal() {
+  if (!posterModalOverlay) return;
+  posterModalOverlay.classList.add('active');
+  await renderShareCard(shareTemplateId);
+  syncShareTemplateButtons();
+}
+
 function closePosterModal() { if (posterModalOverlay) posterModalOverlay.classList.remove('active'); }
+
+/* 切换模板：更新按钮态并重绘 */
+function selectShareTemplate(id) {
+  if (id === shareTemplateId && posterCanvas?.width) return;
+  renderShareCard(id).then(syncShareTemplateButtons);
+}
+
+function syncShareTemplateButtons() {
+  document.querySelectorAll('[data-share-template]').forEach((btn) => {
+    const on = btn.dataset.shareTemplate === shareTemplateId;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+}
+
 function downloadPoster() {
-const c = posterCanvas; if (!c) return;
-try {
-const a = document.createElement('a');
-a.download = 'Harmonia_' + (currentSongInfo?.name || 'share').replace(/[\\/:*?"<>|]/g, '_') + '_' + Date.now() + '.png';
-a.href = c.toDataURL('image/png');
-a.click();
-showDynamicIslandToast('分享卡片已下载', 2000);
-} catch (e) {
-console.warn('[ShareCard] 分享卡片导出失败（可能为跨域封面）:', e?.message || e);
-showError('分享卡片生成失败：封面存在跨域限制，无法导出', 2500);
+  const c = posterCanvas; if (!c) return;
+  try {
+    const a = document.createElement('a');
+    a.download = 'Harmonia_' + (currentSongInfo?.name || 'share').replace(/[\\/:*?"<>|]/g, '_') + '_' + Date.now() + '.png';
+    a.href = c.toDataURL('image/png');
+    a.click();
+    showDynamicIslandToast('分享卡片已下载', 2000);
+  } catch (e) {
+    console.warn('[ShareCard] 导出失败:', e?.message || e);
+    showError('分享卡片生成失败：封面存在跨域限制，无法导出', 2500);
+  }
 }
+
+async function copyPoster() {
+  const c = posterCanvas;
+  if (!c) return;
+  try {
+    const b = await new Promise((r) => c.toBlob(r, 'image/png'));
+    if (!b) throw new Error('生成失败');
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]);
+    showDynamicIslandToast('分享卡片已复制到剪贴板', 2000);
+  } catch (e) {
+    showError('复制失败，请尝试下载', 2500);
+  }
 }
-async function copyPoster() { const c = posterCanvas; if (!c) return; try { const b = await new Promise(r => c.toBlob(r, 'image/png')); if (!b) throw new Error('生成失败'); await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); showDynamicIslandToast('分享卡片已复制到剪贴板', 2000); } catch (e) { showError('复制失败，请尝试下载', 2500); } }
+
 if (shareBtn) shareBtn.addEventListener('click', openPosterModal);
 if (posterModalClose) posterModalClose.addEventListener('click', closePosterModal);
 if (posterModalOverlay) posterModalOverlay.addEventListener('click', e => { if (e.target === posterModalOverlay) closePosterModal(); });
 if (posterDownloadBtn) posterDownloadBtn.addEventListener('click', downloadPoster);
 if (posterCopyBtn) posterCopyBtn.addEventListener('click', copyPoster);
+/* 模板切换：事件委托，避免模板增减时改多处 */
+document.querySelectorAll('[data-share-template]').forEach((btn) => {
+  btn.addEventListener('click', () => selectShareTemplate(btn.dataset.shareTemplate));
+});
+syncShareTemplateButtons();
 window.pipGetPlaylist = function() { return JSON.parse(JSON.stringify(getActivePlaylistArray())); };
 window.pipGetCurrentPlayingId = function() { return currentPlayingId; };
 window.pipGetPlayMode = function() { return currentPlayMode; };
@@ -16026,6 +16215,9 @@ if (e.key === 'Escape') { const sc = SHORTCUTS.find(s => s.key === 'Escape'); if
 if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
 let key = e.key;
 if (key === '?') key = '/';
+/* 问题7：开启大写锁定（或 Shift+字母）时 e.key 变成大写（'A'/'L'...），
+   直接按表匹配会全部落空。字母键统一折叠到小写后再匹配（非字母键不受影响）。 */
+if (key.length === 1) key = key.toLowerCase();
 const sc = SHORTCUTS.find(s => s.key === key);
 if (sc) { e.preventDefault(); sc.action(); }
 });

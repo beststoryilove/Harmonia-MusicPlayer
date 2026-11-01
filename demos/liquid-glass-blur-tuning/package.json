@@ -1,0 +1,15 @@
+{
+  "name": "liquid-glass-blur-tuning",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "液态玻璃模糊调参对照墙：四档模糊并排 + 微调滑杆，供用户定夺 FIXED.blur 取值",
+  "scripts": {
+    "start": "node serve.mjs --open",
+    "serve": "node serve.mjs",
+    "shot": "node tests/screenshot.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

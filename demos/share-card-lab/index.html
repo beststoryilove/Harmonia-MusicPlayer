@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>Harmonia 分享卡片 · 方案实验室</title>
+<style>
+  /* 复用主项目真实字体，否则 canvas 会落到系统回退字体，渲染结果不可信。
+     路径：demos/share-card-lab/ → ../../css/fonts/ */
+  @font-face { src: url(../../css/fonts/PingFangSC-Regular.woff2); font-family: "PingFangSC-Regular"; font-display: block; }
+  @font-face { src: url(../../css/fonts/PingFangSC-Semibold.woff2); font-family: "PingFangSC-Semibold"; font-display: block; }
+  @font-face { src: url(../../css/fonts/sf-pro-display_regular.woff2); font-family: "SFPro-Regular"; font-display: block; }
+  @font-face { src: url(../../css/fonts/sf-pro-display_semibold.woff2); font-family: "SFPro-Semibold"; font-display: block; }
+
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px;
+    background: #0a0a0c; color: #fff;
+    font-family: "PingFang SC", -apple-system, "Segoe UI", sans-serif;
+  }
+  header { margin-bottom: 28px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 8px; letter-spacing: .5px; }
+  .sub { font-size: 13px; color: rgba(255,255,255,.45); line-height: 1.7; }
+  .grid { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+  .cell { width: 300px; }
+  .cell h2 {
+    font-size: 13px; font-weight: 600; margin: 0 0 4px;
+    color: rgba(255,255,255,.9); letter-spacing: .3px;
+  }
+  .meta { font-size: 11px; color: rgba(255,255,255,.38); margin-bottom: 10px; font-variant-numeric: tabular-nums; }
+  .frame {
+    background: #15151a; border-radius: 14px; overflow: hidden;
+    box-shadow: 0 12px 40px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.07);
+    display: flex; justify-content: center;
+  }
+  .frame canvas { display: block; width: 100%; height: auto; }
+  #status { font-size: 12px; color: rgba(255,255,255,.3); margin-top: 26px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Harmonia 分享卡片 · 方案实验室</h1>
+  <div class="sub">
+    直接加载生产模块 <code>js/lib/share-cards.js</code>（不是副本），用同一组测试数据渲染三套模板。<br>
+    页面加载完成后置 <code>window.__labReady = true</code> 并暴露 <code>window.__labEnv</code>，供无头浏览器截图与冒烟断言取用。
+  </div>
+</header>
+<div class="grid" id="grid"></div>
+<div id="status">渲染中…</div>
+
+<!-- 生产模块：UMD，挂到 window.HarmoniaShareCards -->
+<script src="../../js/lib/share-cards.js"></script>
+<script>
+(async function () {
+  const SC = window.HarmoniaShareCards;
+  if (!SC) {
+    document.getElementById('status').textContent = '错误：HarmoniaShareCards 未加载';
+    return;
+  }
+
+  /* 造一张「像真封面」的测试图：渐变 + 圆形光斑 + 噪点，
+     避免用纯色导致所有模板看起来都还行。 */
+  function makeTestCover() {
+    const S = 1000;
+    const c = document.createElement('canvas');
+    c.width = S; c.height = S;
+    const g = c.getContext('2d');
+    const bg = g.createLinearGradient(0, 0, S, S);
+    bg.addColorStop(0, '#7b2d8e');
+    bg.addColorStop(0.45, '#c94b6b');
+    bg.addColorStop(1, '#2b1a4a');
+    g.fillStyle = bg; g.fillRect(0, 0, S, S);
+
+    const blob = (x, y, r, color, alpha) => {
+      const rg = g.createRadialGradient(x, y, 0, x, y, r);
+      rg.addColorStop(0, color);
+      rg.addColorStop(1, 'transparent');
+      g.globalAlpha = alpha;
+      g.fillStyle = rg;
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      g.globalAlpha = 1;
+    };
+    blob(S * 0.72, S * 0.28, S * 0.55, '#ffd36e', 0.55);
+    blob(S * 0.2, S * 0.78, S * 0.5, '#4ad0ff', 0.35);
+    blob(S * 0.5, S * 0.5, S * 0.35, '#ffffff', 0.12);
+
+    /* 虚构的专辑标题，让封面有文字重量 */
+    g.fillStyle = 'rgba(255,255,255,0.9)';
+    g.font = '600 78px "PingFangSC-Semibold", "PingFang SC", sans-serif';
+    g.textAlign = 'center';
+    g.fillText('夜 航', S / 2, S * 0.52);
+    g.font = '400 26px "SFPro-Regular", "Helvetica Neue", sans-serif';
+    g.fillStyle = 'rgba(255,255,255,0.55)';
+    g.fillText('N I G H T   P A S S A G E', S / 2, S * 0.58);
+
+    /* 细噪点，模拟真实封面压缩质感 */
+    const img = g.getImageData(0, 0, S, S);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const n = (Math.random() - 0.5) * 16;
+      img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n;
+    }
+    g.putImageData(img, 0, 0);
+    return c;
+  }
+
+  const coverCanvas = makeTestCover();
+  const coverImg = new Image();
+  coverImg.src = coverCanvas.toDataURL('image/png');
+
+  const now = new Date();
+  const env = {
+    width: 1080,
+    height: 1440,
+    song: {
+      name: '夜航',
+      artist: '陈默 · 夜行电台',
+      album: '《深夜飞行日志》',
+    },
+    cover: null,
+    coverUsable: true,
+    lyricLines: ['把所有的灯都关掉', '让星星替你指路'],
+    lyricProgress: 0.58,
+    accent: [255, 45, 85],
+    dateLabel: now.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' }),
+    plays: 37,
+  };
+
+  await coverImg.decode();
+  env.cover = coverImg;
+  env.accent = SC.normalizeAccent([201, 75, 107]);
+
+  /* 必须等字体真正就绪再画：canvas 的 font 一旦解析到后备字体就会固化成字形，
+     之后字体加载完成也不会自动重排。生产代码缺这一步是个真实隐患。 */
+  await document.fonts.ready;
+  await Promise.all([
+    document.fonts.load('600 64px "PingFangSC-Semibold"'),
+    document.fonts.load('400 64px "PingFangSC-Regular"'),
+    document.fonts.load('600 64px "SFPro-Semibold"'),
+    document.fonts.load('400 64px "SFPro-Regular"'),
+  ]);
+
+  window.__labEnv = env;
+
+  const grid = document.getElementById('grid');
+  window.__timings = {};
+  for (const card of SC.TEMPLATES) {
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    cell.innerHTML = `
+      <h2>${card.label}</h2>
+      <div class="meta">${card.width}×${card.height} · ${(card.width / card.height).toFixed(3)}</div>
+      <div class="frame"></div>
+    `;
+    const canvas = document.createElement('canvas');
+    canvas.width = card.width;
+    canvas.height = card.height;
+    canvas.dataset.card = card.id;
+    cell.querySelector('.frame').appendChild(canvas);
+    grid.appendChild(cell);
+
+    const t0 = performance.now();
+    card.render(canvas.getContext('2d'), Object.assign({}, env, {
+      width: card.width, height: card.height,
+    }));
+    const ms = performance.now() - t0;
+    window.__timings[card.id] = ms;
+    cell.querySelector('.meta').textContent += ` · ${ms.toFixed(1)}ms`;
+  }
+
+  document.getElementById('status').textContent = '全部渲染完成';
+  window.__labReady = true;
+})();
+</script>
+</body>
+</html>

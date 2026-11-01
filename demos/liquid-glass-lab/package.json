@@ -1,0 +1,20 @@
+{
+  "name": "liquid-glass-lab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "液态玻璃对照墙：项目现有两代玻璃 vs WebGL2 优化版，用于定夺采用哪种",
+  "scripts": {
+    "start": "node serve.mjs --open",
+    "serve": "node serve.mjs",
+    "test": "node --test tests/geometry.test.js",
+    "test:browser": "node tests/screenshot.mjs",
+    "test:perf": "node tests/perf/map-equiv.mjs",
+    "test:all": "node --test tests/geometry.test.js && node tests/screenshot.mjs",
+    "debug": "node tests/debug-page.mjs",
+    "diff": "node tests/diff-map.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

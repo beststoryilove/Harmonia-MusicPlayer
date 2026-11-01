@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>样张 · 液态玻璃模糊调参</title>
+<!--
+  模糊调参对照墙的样张页（由 index.html 以 iframe 加载）。
+
+  URL 参数：
+    ?preset=15|20|25|30|custom   档位（FIXED.blur 值）
+    &mode=refraction|fallback    折射态 / 降级态
+    &label=...                   标签文本
+
+  引用主项目真实的引擎与材质：
+    ../../js/liquid-glass-v2.js
+    ../../css/liquid-glass-v2.css
+
+  本页不引用 base.css（会带入整套应用样式），.glass 样式由本页内联补齐
+  position / overflow / border-radius 三条声明（同 lab 的 .gl 做法）。
+
+  工作方式：
+    - refraction 模式：先改 window.HarmoniaLiquidGlassV2.FIXED.blur = preset，
+      再 enable() —— 滤镜链按新值构建；滑杆微调时父页 postMessage 过来，
+      本页改 FIXED.blur 后 disable()+enable() 重建（父页负责节流）。
+    - fallback 模式：不 enable()（模拟非 Chromium），按 preset 注入
+      backdrop-filter: blur(Npx) 覆盖（桌面 = preset×1.3，窄屏 = preset×0.7），
+      数值与 css/liquid-glass-v2.css 的降级比例一致。
+-->
+<style>
+  :root {
+    --preset: 15;
+    --fallback-blur: 19.5px;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body { width: 100%; height: 100%; }
+
+  /* ---------- 花哨背景：专门让模糊可判读 ---------- */
+  body {
+    position: relative;
+    overflow: hidden;
+    font-family: -apple-system, "SF Pro Display", "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: #0d0b14;
+  }
+  .bg {
+    position: absolute; inset: -20%;
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    grid-template-rows: repeat(4, 1fr);
+  }
+  .bg span { border-radius: 50%; filter: blur(2px); opacity: .9; }
+  /* 交错色块：折射/模糊的「弯曲感」与「雾感」都能读出来 */
+  .bg span:nth-child(6n+1) { background: radial-gradient(circle, #ff5f6d, transparent 70%); }
+  .bg span:nth-child(6n+2) { background: radial-gradient(circle, #ffc371, transparent 70%); }
+  .bg span:nth-child(6n+3) { background: radial-gradient(circle, #4776e6, transparent 70%); }
+  .bg span:nth-child(6n+4) { background: radial-gradient(circle, #8e54e9, transparent 70%); }
+  .bg span:nth-child(6n+5) { background: radial-gradient(circle, #43e97b, transparent 70%); }
+  .bg span:nth-child(6n+6) { background: radial-gradient(circle, #f953c6, transparent 70%); }
+
+  /* 细条纹：折射位移会在直线上产生肉眼可见的弯曲 */
+  .stripes {
+    position: absolute; inset: 0;
+    background: repeating-linear-gradient(45deg,
+      rgba(255,255,255,.28) 0 2px, transparent 2px 14px);
+    opacity: .5;
+  }
+  /* 网格文字：模糊会先吃掉小字 */
+  .wordgrid {
+    position: absolute; inset: 0;
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    align-content: space-around;
+    justify-items: center;
+    color: rgba(255,255,255,.85);
+    font-size: 11px;
+    letter-spacing: 1px;
+    text-shadow: 0 0 6px rgba(0,0,0,.6);
+  }
+
+  /* ---------- 玻璃样张（与主项目同选择器，引擎自动注册） ---------- */
+  /* 注意：这里只补 .liquid-glass 在主项目 base.css 里的三条基础声明，
+     材质与描边环由 ../../css/liquid-glass-v2.css 在
+     [data-glass-style="refraction"] 时接管。 */
+  .liquid-glass {
+    position: relative;
+    overflow: hidden;
+    border-radius: 18px;
+  }
+  .settings-container {
+    position: absolute;
+    left: 6%; top: 8%;
+    width: 52%; height: 56%;
+    border-radius: 22px;
+    padding: 18px;
+  }
+  .settings-container h3 {
+    color: #fff; font-size: 14px; font-weight: 600;
+    margin-bottom: 10px; letter-spacing: .5px;
+  }
+  .settings-container p {
+    color: rgba(255,255,255,.72);
+    font-size: 11.5px; line-height: 1.75;
+  }
+  .dynamic-island {
+    position: absolute;
+    left: 12%; top: 70%;
+    width: 34%; height: 17%;
+    border-radius: 999px;
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 12px; font-weight: 500;
+  }
+  .player-controls {
+    position: absolute;
+    right: 5%; bottom: 6%;
+    width: 38%; height: 20%;
+    border-radius: 16px;
+    display: flex; align-items: center; justify-content: space-evenly;
+    color: #fff; font-size: 15px;
+  }
+  .player-controls b { font-size: 20px; line-height: 1; }
+
+  /* ---------- 降级态：按档位注入 CSS blur（模拟非 Chromium） ----------
+     数值由 sample.js 按公式写入 --fallback-blur。
+     选择器带上 .fallback 作用域，避免与折射态的引擎内联覆盖互相干扰。 */
+  html.fallback[data-glass-style="refraction"] .settings-container,
+  html.fallback[data-glass-style="refraction"] .dynamic-island,
+  html.fallback[data-glass-style="refraction"] .player-controls {
+    -webkit-backdrop-filter: blur(var(--fallback-blur)) saturate(1.8) !important;
+    backdrop-filter: blur(var(--fallback-blur)) saturate(1.8) !important;
+  }
+
+  .mode-badge {
+    position: absolute; right: 10px; top: 10px;
+    font-size: 10px; color: rgba(255,255,255,.55);
+    background: rgba(0,0,0,.45);
+    padding: 3px 8px; border-radius: 999px;
+    z-index: 5; pointer-events: none;
+  }
+</style>
+<link rel="stylesheet" href="../../css/liquid-glass-v2.css?v=blur-tuning">
+</head>
+<body>
+  <div class="bg" id="bg"></div>
+  <div class="stripes"></div>
+  <div class="wordgrid" id="wordgrid"></div>
+  <div class="mode-badge" id="badge"></div>
+
+  <div class="settings-container liquid-glass">
+    <h3>设置 · 样张</h3>
+    <p>磨砂模糊会把这一段小字与背景色块一起揉开。模糊越重，文字越先失去锐度，
+       背景色块的边界越早融成雾；折射只负责边缘的弯曲，与模糊无关。
+       请以「还认得出这一行字吗」为判据。</p>
+  </div>
+  <div class="dynamic-island liquid-glass">◉ 正在播放</div>
+  <div class="player-controls liquid-glass">
+    <span>⏮</span><b>⏯</b><span>⏭</span>
+  </div>
+
+<script src="../../js/liquid-glass-v2.js?v=blur-tuning"></script>
+<script>
+(function () {
+  'use strict';
+  var qs = new URLSearchParams(location.search);
+  var preset = parseFloat(qs.get('preset') || '15');
+  var mode = qs.get('mode') === 'fallback' ? 'fallback' : 'refraction';
+  var label = qs.get('label') || '';
+
+  document.documentElement.setAttribute('data-glass-style', 'refraction');
+
+  /* 降级态：blur = preset × 1.3（桌面），与 css 侧 20/15≈1.33 的既有比例一致 */
+  var fb = Math.round(preset * 1.3 * 10) / 10;
+  document.documentElement.style.setProperty('--fallback-blur', fb + 'px');
+
+  var badge = document.getElementById('badge');
+  badge.textContent = (label || ('blur=' + preset)) + ' · ' + (mode === 'fallback' ? '降级态' : '折射态');
+  if (mode === 'fallback') document.documentElement.classList.add('fallback');
+
+  /* 背景 / 文字网格 */
+  var bg = document.getElementById('bg');
+  var hues = [350, 35, 225, 275, 140, 320];
+  for (var i = 0; i < 24; i++) {
+    var s = document.createElement('span');
+    s.style.gridArea = (Math.floor(i / 6) + 1) + ' / ' + ((i % 6) + 1);
+    bg.appendChild(s);
+  }
+  var wg = document.getElementById('wordgrid');
+  var words = ['GLASS', '磨砂', '折射', 'LIQUID', '雾感', '模糊', 'FROST', '高光'];
+  for (var j = 0; j < 24; j++) {
+    var w = document.createElement('span');
+    w.textContent = words[j % words.length];
+    wg.appendChild(w);
+  }
+
+  var engine = window.HarmoniaLiquidGlassV2;
+
+  function applyRefraction(val) {
+    if (!engine) return;
+    /* 引擎按引用导出 FIXED —— 直接改属性再 enable/disable 重建滤镜链，
+       不必碰引擎源码。 */
+    engine.FIXED.blur = val;
+    if (engine.active) engine.disable();
+    engine.enable();
+    if (engine.refresh) engine.refresh();
+    if (engine.flush) engine.flush();
+  }
+
+  if (mode === 'refraction' && engine) {
+    applyRefraction(preset);
+  } else if (mode === 'fallback') {
+    /* 降级态不启用引擎（模拟非 Chromium）；引擎脚本仍已加载，
+       但 enable() 不被调用，CSS 变量接管材质。 */
+  }
+
+  /* 父页滑杆微调（150ms 节流在父页做） */
+  window.addEventListener('message', function (ev) {
+    if (!ev.data || ev.data.type !== 'lg-blur') return;
+    var val = ev.data.value;
+    document.documentElement.style.setProperty('--fallback-blur', (Math.round(val * 1.3 * 10) / 10) + 'px');
+    if (mode === 'refraction') applyRefraction(val);
+    badge.textContent = 'blur=' + val + ' · ' + (mode === 'fallback' ? '降级态' : '折射态');
+  });
+
+  /* 通知父页：ready（含引擎是否真的注册成功，供父页标注降级提示）。
+     同时挂 window.__lgSampleReady 供无头截图脚本轮询。 */
+  var refractionOn = mode === 'refraction' && !!(engine && engine.active);
+  window.__lgSampleReady = true;
+  parent.postMessage({ type: 'lg-sample-ready', refraction: refractionOn, mode: mode, preset: preset }, '*');
+})();
+</script>
+</body>
+</html>

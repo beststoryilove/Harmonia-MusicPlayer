@@ -1,0 +1,567 @@
+/* ============================================================
+   液态玻璃对照墙 — 页面样式
+   ============================================================
+   分层（z-index）：
+     0  #bgImage      确定性背景（同时是 WebGL 纹理的来源）
+     1  #glassCanvas  优化版玻璃（pointer-events: none）
+     2  .app          对照墙 DOM、参数面板
+
+   这里**不承载**优化版的主折射效果（那在着色器里）。本文件里的玻璃规则只有两类：
+     - .gl--classic   忠实复刻项目 base.css 的旧玻璃
+     - .gl--optimized 仅在其降级态提供材质；WebGL 可用时它是完全透明的外壳
+   折射列（.gl--v2）的材质全部来自被引用的 ../../css/liquid-glass-v2.css。
+   ============================================================ */
+
+:root {
+  --overscan: 1.08;
+  --lab-bg: #05060a;
+  --lab-text: #ffffff;
+  --lab-text-dim: rgba(255, 255, 255, 0.56);
+  --lab-text-faint: rgba(255, 255, 255, 0.36);
+  --lab-line: rgba(255, 255, 255, 0.12);
+  --lab-surface: rgba(18, 18, 22, 0.92);
+  --lab-primary: #ff2d55;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body { background: var(--lab-bg); }
+
+body {
+  color: var(--lab-text);
+  font-family: "SFPro-Regular", "PingFangSC-Regular", -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  line-height: 1.5;
+  min-height: 100vh;
+}
+
+/* ============================================================
+   背景层
+   ============================================================ */
+
+/* overscan 尺寸：漂移时不会把空白边缘拽进视野。
+   尺寸与 src/scene.js 的 BG_OVERSCAN 由 JS 写入同一个 --overscan 变量，只有一个真相源。
+   这是一个**真实的 canvas 元素**（不是 background-image），因此它既被浏览器显示，
+   又被 WebGL 直接 texImage2D —— 同一份像素，零拷贝、零编码。 */
+#bgImage {
+  position: fixed;
+  left: calc(50% - 50% * var(--overscan));
+  top: calc(50% - 50% * var(--overscan));
+  width: calc(100% * var(--overscan));
+  height: calc(100% * var(--overscan));
+  transform-origin: 50% 50%;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* 优化版玻璃层 */
+#glassCanvas {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* ============================================================
+   页面骨架
+   ============================================================ */
+
+.app {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 304px;
+  gap: 20px;
+  align-items: start;
+  padding: 22px 22px 48px;
+  min-height: 100vh;
+}
+
+.labHead {
+  display: flex;
+  gap: 24px;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 14px 18px 16px;
+  margin-bottom: 18px;
+  border: 1px solid var(--lab-line);
+  border-radius: 18px;
+  background: var(--lab-surface);
+  backdrop-filter: blur(10px);
+}
+
+.labHead__title { font-size: 19px; font-weight: 600; letter-spacing: -0.2px; }
+
+.labHead__desc {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--lab-text-dim);
+  max-width: 62ch;
+}
+
+.labHead__desc strong { color: var(--lab-text); font-weight: 600; }
+
+.labHead__right { text-align: right; flex-shrink: 0; max-width: 430px; }
+
+/* 选型结论：提示读者第三列不再是采用方案，避免误读对照结果 */
+.labHead__decision {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #30d158;
+  margin-bottom: 4px;
+}
+
+.labHead__decision code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+/* 参数读数必须**不改变页头高度**。
+   否则调参 → 文本变长 → 读数换行 → 对照墙下移 → 玻璃相对 fixed 背景位移，
+   整幅画面相干平移，像素对比全部失效（这不是玻璃的问题，是比较条件被改了）。 */
+.labHead__readout {
+  font-size: 11.5px;
+  color: var(--lab-text-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.labHead__hint { margin-top: 6px; font-size: 11.5px; color: var(--lab-text-faint); }
+
+/* ============================================================
+   对照墙
+   ============================================================ */
+
+.wall {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.col__head {
+  padding: 12px 14px;
+  border: 1px solid var(--lab-line);
+  border-radius: 14px;
+  background: rgba(14, 14, 18, 0.86);
+}
+
+.col__titlerow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.col__title { font-size: 14.5px; font-weight: 600; }
+
+.col__tag {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--tag-color, #fff);
+  border: 1px solid color-mix(in srgb, var(--tag-color, #fff) 45%, transparent);
+  background: color-mix(in srgb, var(--tag-color, #fff) 14%, transparent);
+}
+
+.col__tech {
+  margin-top: 7px;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: rgba(255, 255, 255, 0.62);
+  word-break: break-word;
+}
+
+.col__detail { margin-top: 4px; font-size: 11.5px; color: var(--lab-text-faint); }
+
+.col__platform {
+  margin-top: 7px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--lab-text-dim);
+}
+
+.col__platformdot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--lab-primary);
+  box-shadow: 0 0 8px rgba(255, 45, 85, 0.6);
+}
+
+.col__samples { display: flex; flex-direction: column; gap: 12px; }
+
+.sample { display: flex; flex-direction: column; gap: 6px; }
+
+.sample__stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(var(--sh) + 26px);
+  padding: 13px 0;
+}
+
+.sample__cap {
+  font-size: 10.5px;
+  color: var(--lab-text-faint);
+  font-variant-numeric: tabular-nums;
+  padding-left: 4px;
+}
+
+/* ============================================================
+   玻璃外壳
+   ============================================================
+   项目里 position / overflow / border-radius 三条来自 base.css，
+   本页未引用 base.css，故在此补齐；圆角用每块面板自己的 --r。 */
+.gl {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--r, 24px) !important;
+}
+
+/* 前景内容一律抬到材质高光之上。
+   三列同样处理，保证对比的是玻璃本身，而不是"谁把文字盖住了"。 */
+.gl > * { position: relative; z-index: 2; }
+
+/* ---------- 旧玻璃：忠实复刻 base.css 的 .liquid-glass ---------- */
+.gl--classic {
+  background: var(--liquid-glass-bg-dark) !important;
+  -webkit-backdrop-filter: var(--liquid-blur) var(--liquid-saturate) !important;
+  backdrop-filter: var(--liquid-blur) var(--liquid-saturate) !important;
+  border: var(--liquid-border-dark) !important;
+  box-shadow: var(--glass-depth-shadow), var(--glass-inner-glow) !important;
+}
+
+.gl--classic::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--glass-highlight) !important;
+  pointer-events: none;
+  z-index: 1;
+  mix-blend-mode: soft-light;
+  opacity: 0.55;
+}
+
+/* ---------- 优化版：WebGL 可用时它是透明的光学外壳 ---------- */
+:root[data-gl="on"] .gl--optimized {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* WebGL 不可用时的降级材质：明确"这不是优化版效果"，
+   但仍保证控件边界可读，对比不至于完全失效。 */
+:root[data-gl="off"] .gl--optimized {
+  background: rgba(24, 22, 34, 0.86) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 14px 44px -8px rgba(8, 4, 24, 0.42) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(1.6);
+  backdrop-filter: blur(14px) saturate(1.6);
+}
+
+/* ============================================================
+   样张内的前景内容（三列完全一致，只由 .fc 决定，不含任何玻璃属性）
+   ============================================================ */
+
+.fc { width: 100%; height: 100%; color: #fff; user-select: none; }
+
+.fc--card {
+  padding: 15px 17px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.fc__title { font-size: 14px; font-weight: 600; letter-spacing: -0.1px; }
+
+.fc__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fc__rowmain { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fc__rowmain strong { font-size: 12.5px; font-weight: 500; }
+.fc__rowmain small { font-size: 11px; color: rgba(255, 255, 255, 0.5); }
+
+.fc__switch {
+  flex-shrink: 0;
+  width: 40px; height: 24px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  display: flex;
+  align-items: center;
+  padding: 2px;
+}
+
+.fc__switch i {
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.78);
+  transition: transform 0.2s ease;
+}
+
+.fc__switch[data-on="1"] { background: rgba(255, 45, 85, 0.85); border-color: rgba(255, 45, 85, 0.9); }
+.fc__switch[data-on="1"] i { transform: translateX(16px); background: #fff; }
+
+.fc__caption {
+  font-size: 11px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.fc--island {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.fc__dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: radial-gradient(circle at 30% 30%, #ff8a96, #ff2d55);
+  box-shadow: 0 0 10px rgba(255, 45, 85, 0.65);
+}
+
+.fc__brand { font-size: 13px; font-weight: 600; letter-spacing: 0.2px; }
+
+.fc--search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+}
+
+.fc--search svg {
+  width: 16px; height: 16px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.62);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.fc__ph { font-size: 13px; color: rgba(255, 255, 255, 0.5); flex: 1; }
+.fc--search .fc__x { width: 14px; height: 14px; stroke: rgba(255, 255, 255, 0.4); }
+
+.fc--circle { display: grid; place-items: center; }
+
+.fc--circle svg {
+  width: 20px; height: 20px;
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.92);
+  stroke-width: 1.9;
+  stroke-linecap: round;
+}
+
+/* ============================================================
+   页脚
+   ============================================================ */
+
+.labFoot {
+  margin-top: 24px;
+  padding: 14px 18px;
+  border: 1px solid var(--lab-line);
+  border-radius: 16px;
+  background: rgba(12, 12, 16, 0.8);
+  font-size: 11.5px;
+  color: var(--lab-text-faint);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.labFoot strong { color: var(--lab-text-dim); font-weight: 600; }
+
+.labFoot code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+/* ============================================================
+   参数面板
+   ============================================================
+   刻意用**不透明表面**而不是玻璃：面板本身若也是玻璃，
+   会与正在被评判的三列抢视线，也会让"哪种更像玻璃"更难判断。 */
+
+.app__side { position: sticky; top: 22px; display: flex; flex-direction: column; gap: 12px; }
+
+.ctlCard {
+  border: 1px solid var(--lab-line);
+  border-radius: 16px;
+  background: var(--lab-surface);
+  padding: 14px 15px 16px;
+}
+
+.ctlCard__title { font-size: 13px; font-weight: 600; margin-bottom: 12px; }
+
+.ctl { display: flex; flex-direction: column; gap: 12px; }
+
+.ctl__row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+.ctl__rowlabel {
+  font-size: 10.5px;
+  color: var(--lab-text-faint);
+  width: 100%;
+  letter-spacing: 0.3px;
+}
+
+.ctl__preset, .ctl__scene, .ctl__action {
+  font: inherit;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  padding: 6px 10px;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.ctl__preset:hover, .ctl__scene:hover, .ctl__action:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.ctl__preset.is-active, .ctl__scene.is-active {
+  background: rgba(255, 45, 85, 0.2);
+  border-color: rgba(255, 45, 85, 0.55);
+  color: #fff;
+}
+
+.ctl__preset:focus-visible, .ctl__scene:focus-visible, .ctl__action:focus-visible,
+.ctl__slider:focus-visible {
+  outline: 2px solid var(--lab-primary);
+  outline-offset: 2px;
+}
+
+.ctl__list { display: flex; flex-direction: column; gap: 10px; }
+
+.ctl__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+
+.ctl__label { font-size: 11.5px; color: rgba(255, 255, 255, 0.76); }
+
+.ctl__value {
+  font-size: 11px;
+  color: var(--lab-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.ctl__slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  background: transparent;
+  cursor: pointer;
+  margin-top: 2px;
+}
+
+.ctl__slider::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.ctl__slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 13px; height: 13px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: #fff;
+  border: none;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+.ctl__slider::-moz-range-track {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.ctl__slider::-moz-range-thumb {
+  width: 13px; height: 13px;
+  border: none;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.ctl__actions { display: flex; gap: 8px; }
+
+.ctl__export {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.7);
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 9px;
+  padding: 8px 10px;
+  resize: vertical;
+  width: 100%;
+}
+
+/* ============================================================
+   降级提示
+   ============================================================ */
+
+.fallback {
+  border: 1px solid rgba(255, 159, 10, 0.45);
+  background: rgba(255, 159, 10, 0.1);
+  border-radius: 14px;
+  padding: 12px 14px;
+  font-size: 11.5px;
+  color: rgba(255, 214, 153, 0.95);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fallback strong { font-size: 12.5px; }
+.fallback__hint { color: rgba(255, 214, 153, 0.72); }
+
+/* ============================================================
+   响应式：窄屏改为竖排
+   ============================================================
+   竖排时三列同在一条垂直线上，看到的背景横向内容仍然一致，
+   对比依然成立（背景周期是横向的）。 */
+
+@media (max-width: 1200px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .app__side { position: static; }
+}
+
+@media (max-width: 1120px) {
+  .wall { grid-template-columns: minmax(0, 1fr); }
+  .labHead { flex-direction: column; }
+  .labHead__right { text-align: left; max-width: none; }
+  .col__samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+}
+
+@media (max-width: 560px) {
+  .app { padding: 14px 12px 32px; }
+  .sample__stage { min-height: calc(var(--sh) + 18px); padding: 9px 0; }
+}
+
+/* ============================================================
+   无障碍
+   ============================================================ */
+
+@media (prefers-reduced-motion: reduce) {
+  .fc__switch i { transition: none; }
+}

@@ -1162,6 +1162,87 @@
     };
   }
 
+  /* 歌名/歌手两行跑马灯的**联合同步**时序（2026-10-31 需求）：
+   *
+   * 需求：① 单行滚动时与 computeArtistMarquee 行为一致（滚一轮 → 停 holdMs）；
+   *      ② 两行同时滚动时，先滚完的行在终点等待慢行滚完，然后**共同**停 holdMs，
+   *         再**同时**进入下一轮（避免快行先行开跑、两行相位越拉越远的观感）。
+   *
+   * 实现：两行共用同一动画周期 T = max(各行滚动时长) + holdMs。
+   *   - 慢行：与 computeArtistMarquee 完全相同的「滚动段 + 停顿段」关键帧（占满整周期）；
+   *   - 快行：滚动段压缩在 T 的前段（按其真实滚动时长定百分比），到终点后
+   *           transform 保持终点值静止等待 —— 静止段即「等待慢行 + 共同停顿」。
+   * 两行动画在同一帧启动、时长相同 → 合成器时钟天然同相位，零 JS 定时器、零漂移。
+   *
+   * 与 computeArtistMarquee 一样保持纯净（无 DOM / 无 reduced-motion 判定）。
+   *
+   * 参数 rows: [{ textW, viewportW }, ...]（按调用方行序：[歌名, 歌手] 或任意）。
+   *
+   * 返回 scrolling=false 时 rows 为空数组（没有任何行需要滚动）；
+   * scrolling=true 时：
+   *   cycleMs          —— 两行共用的动画总时长（= T）
+   *   rows[i].pct      —— 第 i 行滚动段占周期的百分比（关键帧中间停靠点）
+   *   rows[i].distance —— 第 i 行位移（文本宽 + gap）
+   *   rows[i].scrollMs —— 第 i 行真实滚动时长（到点即静止等待）
+   *   rows[i].isFasterRow —— 是否快行（两行等长时双方都是 false）
+   */
+  function computeSyncedMarqueePair(rows, opts) {
+    var list = (rows && typeof rows.length === 'number') ? rows : [];
+    var o = opts || {};
+    var speed = Number(o.speedPxPerSec);
+    if (!isFinite(speed) || speed <= 0) speed = 30;
+    var hold = Number(o.holdMs);
+    if (!isFinite(hold) || hold < 0) hold = 3000;
+    var gap = Number(o.gapPx);
+    if (!isFinite(gap) || gap < 0) gap = 48;
+
+    /* 逐行算出真实滚动时长；判不滚动的行剔除出同步组。
+       index 保留原始传入下标：剔除会造成「返回数组序 ≠ 传入序」，
+       调用方按传入行序取时序时必须用 index 对齐（否则会把歌手的时序
+       挂到歌名元素上——移动端「短歌名也滚动、长歌手反而不滚」的根因）。 */
+    var rolling = [];
+    for (var i = 0; i < list.length; i++) {
+      var tw = Number(list[i] && list[i].textW);
+      if (!isFinite(tw) || tw < 0) tw = 0;
+      var vw = Number(list[i] && list[i].viewportW);
+      if (!isFinite(vw) || vw < 0) vw = 0;
+      if (vw <= 0 || tw <= vw) continue;           // 本行不需要滚动
+      rolling.push({ index: i, textW: tw, viewportW: vw, distance: tw + gap, scrollMs: (tw + gap) / speed * 1000 });
+    }
+    if (!rolling.length) return { scrolling: false, cycleMs: 0, rows: [] };
+
+    var slowest = 0;
+    for (var k = 1; k < rolling.length; k++) {
+      if (rolling[k].scrollMs > rolling[slowest].scrollMs) slowest = k;
+    }
+    /* 同步周期 = 最慢行的滚动时长 + 共同停顿。快行全程 ≤ 该值。
+       慢行判定按 scrollMs 值而非对象引用：两行文本等长（scrollMs 相等）时
+       双方都算「慢行」—— 各自滚动段占满整周期，无谁等谁的问题。 */
+    var slowestMs = rolling[slowest].scrollMs;
+    /* 浮点容差：等宽两行的 scrollMs 可能差在 1e-10 量级 */
+    var EPS_MS = 1e-6;
+    var cycleMs = slowestMs + hold;
+
+    var out = rolling.map(function (row) {
+      var isSlowest = Math.abs(row.scrollMs - slowestMs) <= EPS_MS;
+      var pct = row.scrollMs / cycleMs * 100;
+      return {
+        index: row.index,
+        distance: Math.round(row.distance * 100) / 100,
+        scrollMs: Math.round(row.scrollMs * 100) / 100,
+        pct: Math.round(pct * 1000) / 1000,
+        isFasterRow: !isSlowest,
+        textW: row.textW,
+        viewportW: row.viewportW
+      };
+    });
+    return {
+      scrolling: true,
+      cycleMs: Math.round(cycleMs * 100) / 100,
+      rows: out
+    };
+  }
+
   // ── AMLL 解析适配纯函数（AMLL-1）──
   //
   // 用途：把 @applemusic-like-lyrics/lyric 官方 parser 的输出适配到本工程内部的数据形态。
@@ -1458,6 +1539,7 @@
     isArtistCreditLine: isArtistCreditLine,
     spatial3dDelaySeconds: spatial3dDelaySeconds,
     computeArtistMarquee: computeArtistMarquee,
+    computeSyncedMarqueePair: computeSyncedMarqueePair,
     decideGaplessPreload: decideGaplessPreload,
     computePreloadBackoffMs: computePreloadBackoffMs,
     recordPreloadFailure: recordPreloadFailure,

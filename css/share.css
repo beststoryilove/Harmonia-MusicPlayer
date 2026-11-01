@@ -110,18 +110,79 @@
   transform:scale(1.05);
 }
 
-/* 预览容器 */
+/* 预览容器：宽度不写死，交给 canvas 的 max-height 约束 —— 三套模板宽高比不同
+   （3:4 / 9:16 / 1:1），固定宽度会让 9:16 的模板撑破模态框。 */
 .poster-preview-container{
   position:relative;
   z-index:2;
   margin-bottom:20px;
   display:flex;
   justify-content:center;
+  align-items:center;
 }
 
 #posterCanvas{
+  display:block;
+  /* 只约束高度，宽度按 aspect-ratio 自动推导，保证不拉伸变形 */
+  height:auto;
+  width:auto;
+  max-width:100%;
+  max-height:52vh;
   box-shadow:0 20px 60px rgba(0,0,0,0.5),0 0 0 1px rgba(255,255,255,0.08);
   border-radius:16px;
+}
+
+/* ===== 模板切换器 ===== */
+.poster-template-tabs{
+  position:relative;
+  z-index:2;
+  display:flex;
+  gap:4px;
+  padding:4px;
+  margin-bottom:18px;
+  border-radius:12px;
+  background:rgba(255,255,255,0.06);
+  border:1px solid rgba(255,255,255,0.1);
+}
+
+.poster-template-tab{
+  flex:1;
+  /* 44px 最小点击区（无障碍要求），视觉高度用 padding 撑起来 */
+  min-height:44px;
+  padding:8px 6px;
+  border:none;
+  border-radius:9px;
+  background:transparent;
+  color:rgba(255,255,255,0.55);
+  font-size:13px;
+  font-weight:500;
+  font-family:inherit;
+  cursor:pointer;
+  transition:background 0.2s,color 0.2s;
+  /* 移动端消除 300ms 点击延迟 */
+  touch-action:manipulation;
+}
+
+.poster-template-tab:hover{
+  color:rgba(255,255,255,0.8);
+  background:rgba(255,255,255,0.06);
+}
+
+.poster-template-tab.active{
+  background:rgba(255,255,255,0.16);
+  color:#fff;
+  font-weight:600;
+}
+
+/* 键盘可达：不能只靠 hover 传达焦点 */
+.poster-template-tab:focus-visible{
+  outline:2px solid var(--primary-color,#ff2d55);
+  outline-offset:2px;
+}
+
+/* 尊重系统的减少动效设置 */
+@media (prefers-reduced-motion:reduce){
+  .poster-template-tab{transition:none}
 }
 
 /* 操作按钮 */

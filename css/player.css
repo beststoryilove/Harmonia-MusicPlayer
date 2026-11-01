@@ -136,6 +136,13 @@ color:#fff;
 white-space:nowrap;
 overflow:hidden;
 text-overflow:ellipsis;
+/* 歌名行与歌手行同款防撑宽约束（2026-10-31 修复「超长歌名把播放控件撑大」）：
+   nowrap 文本的 min-content 宽度会沿 .text-info → .track-meta → .player-card 逐级传染，
+   把卡片从 420px 撑到数百像素以上，封面（width:100%;aspect-ratio:1/1）也随之放大，
+   整个播放控件被撑爆。max-width 封顶可用宽 + contain:inline-size 让本元素宽度只由
+   外层布局决定、与内容无关（同 .artist-album 的既有注释，单靠 overflow:hidden 防不住）。 */
+max-width:min(420px,100%);
+contain:inline-size;
 }
 .artist-album{
 font-size:12px;
@@ -155,19 +162,30 @@ max-width:min(420px,100%);
    注：overflow:hidden 只裁剪视觉、不降低 min-content，故单靠它防不住该连锁。 */
 contain:inline-size;
 }
-/* 歌手行超长时的无缝滚动轨道（设计见 docs/superpowers/specs/2026-09-19-artist-marquee-design.md）。
-   两侧渐隐只在滚动时启用：不滚动时文字不该被压暗，且 mask 会裁掉 text-overflow 的省略号。 */
-.artist-album.is-scrolling{
--webkit-mask-image:linear-gradient(90deg,transparent 0,#000 24px,#000 calc(100% - 24px),transparent 100%);
-mask-image:linear-gradient(90deg,transparent 0,#000 24px,#000 calc(100% - 24px),transparent 100%);
--webkit-mask-repeat:no-repeat;
-mask-repeat:no-repeat;
+/* 歌名/歌手行超长时的无缝滚动轨道（设计见 docs/superpowers/specs/2026-09-19-artist-marquee-design.md）。
+   渐隐遮罩不再用静态规则：is-scrolling 下的 mask-image 会整体覆盖关键帧里的
+   mask-image，导致「停下后遮罩仍压着行首文字」。2026-10-31 起遮罩由 main.js
+   buildRowMarqueeTrack 写进每行关键帧，与 transform 同相位联动 ——
+   开滚淡入、到点前淡出、停顿期无遮罩（用户要求「停下不被遮，动了才被遮」）。
+   本文件只保留轨道布局规则。 */
+/* 歌名/歌手行共用的无缝滚动轨道（两行同构：建轨逻辑见 main.js 的 refreshSongInfoMarquees）。
+   结构：.song-title/.artist-album（el，限宽裁剪）> .artist-marquee-mask（wrap，
+   承载相位联动的 mask 动画）> .artist-marquee（track，承载 transform 滚动动画）。
+   mask 必须挂在独立 wrap 上：track 在 will-change:transform 合成层上，其上的
+   mask-image 动画会被 Chromium 丢弃（2026-10-31 实测遮罩全无）；el 上则有
+   .track-transition-in 入场动画（class animation），与内联 mask 动画互斥。
+   wrap 自身只是普通 inline 流元素：宽度贴合内容、不参与 min-content 传染
+   （el 的 contain:inline-size 已隔离）。 */
+.artist-marquee-mask{
+display:block;
+width:100%;
 }
 .artist-marquee{
 display:flex;
 width:max-content;
 will-change:transform;
 }
+/* 轨道段 margin-right 必须与 main.js MARQUEE_CFG.gapPx 一致，否则每轮衔接处跳变 */
 .artist-marquee-seg{
 white-space:nowrap;
 margin-right:48px;
@@ -199,19 +217,21 @@ height:12px;
 display:flex;
 align-items:center;
 cursor:pointer;
+/* 问题6：拖动跟手 —— 触摸拖动不得被页面滚动手势抢占（Pointer Events 配套） */
+touch-action:none;
 }
 .bar-wrapper{
 width:100%;
-height:4px;
+height:6px;
 background-color:rgba(255,255,255,0.2);
-border-radius:2px;
+border-radius:3px;
 position:relative;
 transition:height 0.2s ease,border-radius 0.2s ease;
 }
 .progress-track-container:hover .bar-wrapper,
 .progress-track-container.dragging .bar-wrapper{
-height:8px;
-border-radius:4px;
+height:12px;
+border-radius:6px;
 }
 #progress.bar-fill{
 height:100%;
@@ -383,19 +403,21 @@ display:flex;
 align-items:center;
 cursor:pointer;
 position:relative;
+/* 问题6：拖动跟手 —— 触摸拖动不得被页面滚动手势抢占（Pointer Events 配套） */
+touch-action:none;
 }
 .volume-track-container .bar-wrapper{
 width:100%;
-height:4px;
+height:6px;
 background-color:rgba(255,255,255,0.2);
-border-radius:2px;
+border-radius:3px;
 position:relative;
 transition:height 0.2s ease,border-radius 0.2s ease;
 }
 .volume-track-container:hover .bar-wrapper,
 .volume-track-container.dragging .bar-wrapper{
-height:8px;
-border-radius:4px;
+height:12px;
+border-radius:6px;
 }
 #volumeFill.bar-fill{
 width:70%;

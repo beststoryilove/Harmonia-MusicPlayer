@@ -31,7 +31,7 @@
 | 歌单 | `createPlaylist`, `addTrackToPlaylist`, `syncKugouPlaylists`, `renderPlaylists` | 歌单 CRUD（含酷狗同步） |
 | 酷狗 | `fetchKugouVipDetail`, `loginKugou`, `initKugouQrLogin`, `runKugouVipClaimAndUpgrade` | 酷狗 API 与 VIP |
 | 均衡器 | `ensureEqAudioGraph`, `applyEqToGraph`, `persistAndRefreshEqUi` | Web Audio EQ（CORS 探测 + 自动关闭） |
-| 分享 | `generateShareCard`, `downloadPoster` | 分享卡片（canvas） |
+| 分享 | `renderShareCard`, `buildShareEnv`, `ensureShareFontsReady`, `downloadPoster`, `copyPoster` | 分享卡片（三模板 canvas）。绘制在 `js/lib/share-cards.js`，main.js 只负责取数据/等字体/导出。**字体纪律**：绘制前必须 `await document.fonts.ready`，否则 canvas 字形会固化成后备字体 |
 | MV | `fetchAndPlayMV`, `setMvPlaceholder` | MV 播放 |
 | PiP | `openDesktopLyricsPip`, `openPipPlayer`, `closePipPlayer`, `syncPipLyrics`, `schedulePipLyricsSync`, `computeNextSyncDelayMs`, `adjustLyricsThemeColor` | 画中画（两窗口互斥，封面按 src 指纹更新；歌词同步按行密度自适应节奏；桌面歌词字体颜色随封面亮度自适应：白/黑字切换 + 中间调背景推向对比侧，经 CSS 变量由 updateTheme 换歌时刷新） |
 | 主题 | `initTheme`, `toggleTheme` | 主题切换（body.light-theme） |
@@ -119,7 +119,39 @@ size containment（`contain: strict`/`size`）或常开的 `content-visibility: 
 `calc(<N>px * var(--lyrics-size-scale,1))`（背景行等用相对主行的比例），
 否则「歌词大小」滑块对它无效。以上两条由 `tests/js/lyric-engine.test.js` 静态守卫。
 
-## 错误处理
+## 分享卡片（`js/lib/share-cards.js`）
+
+三套模板：`lyric` 歌词签名 1080×1440、`hero` 封面海报 1080×1920、`vinyl` 黑胶 1080×1080。
+渲染器签名统一为 `render(ctx, env)`，`env` 由 `main.js` 的 `buildShareEnv()` 组装
+（字段：`width/height/song/cover/coverUsable/lyricLines/lyricProgress/accent/dateLabel/plays`）。
+
+**三条纪律**：
+
+1. **绘制前必须等字体**。canvas 的 `font` 一旦解析到后备字体就会固化字形，
+   字体随后加载完成也不会重排 —— 这会导致同一张卡片在不同网络条件下观感不一致。
+   `ensureShareFontsReady()` 用模块级 Promise 保证只等一次。
+2. **不使用中文衬线体**。项目 `css/fonts/` 只内置 PingFang SC 与 SF Pro；
+   实测 `serif` 在 Windows 回退宋体、macOS 回退 Songti SC（`measureText` 宽度
+   与 SimSun 同为 391.5），跨平台不一致。需要「重量感」时用无衬线 + 负字距。
+3. **二维码矩阵是预生成内联的**（版本 3，33×33，ECC=M，内容是项目 GitHub 地址）。
+   不引第三方库是为守住「零运行时依赖」。换目标地址需用 qrcode-generator
+   重新生成整段矩阵，并重新做一次解码验证。
+
+**两个易踩的坑**（都有回归守卫）：
+
+- **短文本要放大**：无歌词时的歌名兜底、"夜航"这类两字歌名若沿用 104px，
+  只占左侧一小块、右边大片留白。渲染器会按宽度自动放大（上限 148px 且不超安全宽度）。
+- **歌名兜底不能套用逐字填充**：歌名没有"唱到哪"的概念，
+  套用「已唱/未唱」渐变会让一半字莫名变暗，看起来像渲染坏了。
+  仅在 `env.lyricLines` 非空时启用填充。
+
+**双源**：本文件在网页端与客户端必须逐字节一致，由
+`HarmoniaApp/tests/share-cards-parity.test.js` 守卫（漂移时给出首个差异行号）。
+
+**可视化实验室**：`demos/share-card-lab/`（`node demos/share-card-lab/serve.mjs` 交互浏览，
+`tests/screenshot.mjs` 导出 PNG，`tests/render-smoke.mjs` 是渲染冒烟与回归守卫）。
+
+
 
 - 网络请求统一走 `wrappedFetch`（25s 超时 + AbortController）
 - UI 错误通过 `showError(msg, ms)` 显示在灵动岛

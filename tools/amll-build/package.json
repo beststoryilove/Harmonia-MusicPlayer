@@ -1,0 +1,26 @@
+{
+  "name": "harmonia-web-amll-build",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Harmonia 网页版 AMLL 引擎 bundle 构建工程：产出 Harmonia/js/vendor/amll-core.bundle.mjs 与 amll-lyric.bundle.mjs（自包含，无外部依赖）。与 HarmoniaApp/tools/amll-build 相互独立，版本可分别演进。",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node --check amll-core-entry.mjs && node --check amll-lyric-entry.mjs",
+    "verify:samples": "node compare-ttml.mjs"
+  },
+  "keywords": [
+    "harmonia",
+    "amll",
+    "lyrics"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@applemusic-like-lyrics/core": "0.6.0",
+    "@applemusic-like-lyrics/lyric": "1.1.0",
+    "esbuild": "^0.28.1"
+  },
+  "devDependencies": {
+    "@xmldom/xmldom": "^0.9.12"
+  }
+}

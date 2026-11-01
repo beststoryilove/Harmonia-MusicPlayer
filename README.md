@@ -99,7 +99,10 @@
 
 ### 🔗 分享与导出
 
-- **分享卡片**：生成精美海报（1080×1920），支持复制到剪贴板 / 下载
+- **分享卡片**：三套模板任选，支持复制到剪贴板 / 下载
+  - **歌词签名**（1080×1440）：歌词为主角，逐字填充呼应 AMLL，自动取当前播放位置附近 2–3 行
+  - **封面海报**（1080×1920）：封面满版出血，极简排版
+  - **黑胶**（1080×1080）：唱片造型 + 日期编号，适合收藏
 - **Mini 播放器**：PiP（画中画）窗口，支持桌面悬浮播放
 - **桌面歌词**：通过 PiP 或 WebSocket 连接实现桌面歌词
 - **保存专辑图**：一键下载当前封面原图
@@ -151,7 +154,7 @@ Harmonia/
 │   ├── player.css         # 播放器控件 / 歌词样式
 │   ├── settings.css       # 设置面板
 │   ├── lyrics.css         # 歌词增强动画
-│   ├── share.css          # 分享卡片模态框
+│   ├── share.css          # 分享卡片模态框与模板切换器
 │   ├── responsive.css     # 响应式适配
 │   └── fonts/             # 字体资源（Apple PingFang / SF Pro）
 │       ├── PingFangSC-Regular.woff2
@@ -168,20 +171,23 @@ Harmonia/
 │   │   ├── 酷狗 API / VIP
 │   │   ├── 均衡器 (Web Audio)
 │   │   ├── PiP 画中画
-│   │   ├── 分享卡片生成
+│   │   ├── 分享卡片数据组装与导出（三模板）
 │   │   ├── 设置持久化
 │   │   └── 快捷键 / 初始化
 │   ├── stFlacRepair.js    # FLAC/WAV 无损音源尾部修复（智能过渡）
+│   ├── lib/
+│   │   ├── pure.js        # 纯函数库
+│   │   └── share-cards.js # 分享卡片绘制库（三模板 + 二维码矩阵）
 │   ├── vendor/            # 本地内置 AMLL bundle（由 tools/amll-build 构建，勿手工改）
 │   └── MODULES.md         # 模块文档（含 AMLL 引擎升级注意事项）
 ├── css/
 │   └── vendor/            # 本地内置 AMLL 样式
 ├── tools/
 │   └── amll-build/        # AMLL bundle 构建工程（core 0.6.0 / lyric 1.1.0 + esbuild）
-├── demos/                 # 功能演示（liquid-elastic-switch 弹性开关、ttml-lyric-modes）
+├── demos/                 # 功能演示（liquid-elastic-switch 弹性开关、ttml-lyric-modes 歌词模式、share-card-lab 分享卡方案实验室）
 ├── docs/                  # 设计文档与实施计划（docs/superpowers/ 规格）
 ├── superpowers/           # 技能 / 工作流目录
-└── tests/                 # 零依赖 node 测试（pure.test.js、amll-lyrics.test.js、player-card-centering.test.js、kugou-auth-grade.test.js）
+└── tests/                 # 零依赖 node 测试（pure.test.js、amll-lyrics.test.js、share-cards.test.js 等）
 ```
 
 ### 技术栈

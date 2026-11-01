@@ -12,7 +12,8 @@
    启用条件：<html data-glass-style="refraction">（由设置页「液态玻璃样式」切换）。
    默认不带该属性 → 完全沿用原有 --liquid-* 变量驱动的旧玻璃，视觉零变化。
 
-   固化参数：折射强度 160 / 毛玻璃模糊 15 / 高光亮度 60（见 js/liquid-glass-v2.js）。
+   固化参数：折射强度 160 / 毛玻璃模糊 25 / 高光亮度 60（见 js/liquid-glass-v2.js；
+   2026-10-25 模糊由 15 加重至 25，降级 blur 同步 20px→26px、14px→18px）。
    ============================================================ */
 
 /* 新材质的可调变量：仅高光亮度对外固化，其余为材质常量。
@@ -61,7 +62,10 @@
 [data-glass-style="refraction"] .liquid-glass,
 [data-glass-style="refraction"] .dynamic-island,
 [data-glass-style="refraction"] .sidebar,
-[data-glass-style="refraction"] .player-controls {
+[data-glass-style="refraction"] .player-controls,
+[data-glass-style="refraction"] .player-more-tabs,
+[data-glass-style="refraction"] .player-content-modal,
+[data-glass-style="refraction"] .lyrics-size-popover {
   background: var(--lgv2-glow), var(--lgv2-tint) !important;
   border: 1px solid rgba(255, 255, 255, 0.16) !important;
   box-shadow:
@@ -71,9 +75,10 @@
     inset -1px 0 0 rgba(255, 255, 255, 0.22),
     var(--lgv2-shadow) !important;
   /* 非 Chromium / 未启用折射时的降级毛玻璃；启用折射后由 JS 以内联
-     !important 覆盖为 url(#lgv2fN)，内联优先级高于样式表。 */
-  -webkit-backdrop-filter: blur(20px) saturate(1.8);
-  backdrop-filter: blur(20px) saturate(1.8);
+     !important 覆盖为 url(#lgv2fN)，内联优先级高于样式表。
+     2026-10-25：模糊与折射态（FIXED.blur 15→25）按既有比例（20/15≈1.33）同步加重。 */
+  -webkit-backdrop-filter: blur(26px) saturate(1.8);
+  backdrop-filter: blur(26px) saturate(1.8);
 }
 
 /* ---------- 渐变描边环（rim light） ----------
@@ -88,7 +93,10 @@
 [data-glass-style="refraction"] .liquid-glass::before,
 [data-glass-style="refraction"] .dynamic-island::before,
 [data-glass-style="refraction"] .sidebar::before,
-[data-glass-style="refraction"] .player-controls::before {
+[data-glass-style="refraction"] .player-controls::before,
+[data-glass-style="refraction"] .player-more-tabs::before,
+[data-glass-style="refraction"] .player-content-modal::before,
+[data-glass-style="refraction"] .lyrics-size-popover::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -120,7 +128,10 @@
 [data-glass-style="refraction"] .liquid-glass::after,
 [data-glass-style="refraction"] .dynamic-island::after,
 [data-glass-style="refraction"] .sidebar::after,
-[data-glass-style="refraction"] .player-controls::after {
+[data-glass-style="refraction"] .player-controls::after,
+[data-glass-style="refraction"] .player-more-tabs::after,
+[data-glass-style="refraction"] .player-content-modal::after,
+[data-glass-style="refraction"] .lyrics-size-popover::after {
   content: none !important;
   display: none !important;
 }
@@ -190,7 +201,8 @@
    responsive.css 的降级规则是 (0,1,0)/(0,2,0) 且带 !important 又后置加载，
    只有特异性更高才能稳定胜出（同特异性时后加载者赢）。
 
-   1) 单实例大面板 —— 恢复真实 backdrop blur（半径从桌面的 20px 收敛到 14px 控开销）；
+   1) 单实例大面板 —— 恢复真实 backdrop blur（半径从桌面的 26px 收敛到 18px 控开销；
+      2026-10-25 随折射态 FIXED.blur 15→25 同步加重，原 20px/14px）；
    2) 每页重复多次的小元素 —— 不加模糊。性能报告 M2 已点名 .island-result-item
       「每行一次模糊采样、每页 20 行」；改用更实的 tint 自成材质。 */
 @media (max-width: 768px) {
@@ -203,9 +215,14 @@
   [data-glass-style="refraction"] .sidebar,
   [data-glass-style="refraction"] .settings-container,
   [data-glass-style="refraction"] .discovery-modal,
-  [data-glass-style="refraction"] .poster-modal-content {
-    -webkit-backdrop-filter: blur(14px) saturate(1.6) !important;
-    backdrop-filter: blur(14px) saturate(1.6) !important;
+  [data-glass-style="refraction"] .poster-modal-content,
+  /* 2026-10-25 同步接入的三个单实例小-中面板（三点菜单两级 + 歌词大小弹层）：
+     无 M2「每行一次模糊采样」风险，恢复真实 blur（窄屏 18px 档）。 */
+  [data-glass-style="refraction"] .player-more-tabs,
+  [data-glass-style="refraction"] .player-content-modal,
+  [data-glass-style="refraction"] .lyrics-size-popover {
+    -webkit-backdrop-filter: blur(18px) saturate(1.6) !important;
+    backdrop-filter: blur(18px) saturate(1.6) !important;
   }
 
   /* 展开态灵动岛：必须显式压回 v2 的 tint + 高光。

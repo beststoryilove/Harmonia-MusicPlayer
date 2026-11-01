@@ -8,7 +8,7 @@
      【2026-09-18】connect-src 追加 ws: wss:：桌面歌词走 WebSocket（ws://localhost:8765）连本机服务端，
      而 CSP 的 connect-src 不会因放行 http:/https: 而自动覆盖 ws:/wss:（两者是不同的 scheme），
      缺失时浏览器会在发起连接前直接拦截，表现为「客户端报连接失败、服务端却收不到任何请求」。 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' blob: https://esm.sh https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://unpkg.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https: http:; media-src 'self' blob: https: http:; connect-src 'self' blob: https: http: ws: wss:; font-src 'self' data: https://cdnjs.cloudflare.com; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' blob: 'wasm-unsafe-eval' https://esm.sh https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://unpkg.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https: http:; media-src 'self' blob: https: http:; connect-src 'self' blob: https: http: ws: wss:; font-src 'self' data: https://cdnjs.cloudflare.com; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'"/>
 <meta name="description" content="Harmonia - 一个美观易用的在线音乐播放器"/>
 <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=5.0"/>
 <title>Harmonia - 音乐播放器</title>
@@ -33,14 +33,13 @@
 <link rel="stylesheet" href="css/titlebar.css?v=2"/>
 <link rel="stylesheet" href="css/base.css"/>
 <!-- 新液态玻璃材质层（仅在 <html data-glass-style="refraction"> 时生效） -->
-<link rel="stylesheet" href="css/liquid-glass-v2.css?v=1"/>
+<link rel="stylesheet" href="css/liquid-glass-v2.css?v=2"/>
 <link rel="stylesheet" href="css/layout.css"/>
 <link rel="stylesheet" href="css/sidebar.css"/>
 <link rel="stylesheet" href="css/search.css"/>
 <link rel="stylesheet" href="css/player.css"/>
 <link rel="stylesheet" href="css/settings.css"/>
 <link rel="stylesheet" href="css/lyrics.css?v=2"/>
-<link rel="stylesheet" href="css/lyric-engine.css?v=1"/>
 <!-- AMLL 动态背景宿主样式（背景容器 + 速度滑块；仅开关开启时生效） -->
 <link rel="stylesheet" href="css/dynamic-bg.css?v=1"/>
 <link rel="stylesheet" href="css/share.css"/>
@@ -330,20 +329,29 @@
             </div>
             <label class="switch"><input type="checkbox" id="islandSettingsSearchToggle" aria-label="灵动岛内搜索设置项"><span class="slider"></span></label>
           </div>
-          <div class="setting-item">
-            <div class="item-info">
-              <div class="item-label">专辑图随播放状态缩放</div>
-              <div class="item-desc">播放时专辑图放大、暂停或取音频时缩小；切歌不改变大小</div>
-            </div>
-            <label class="switch"><input type="checkbox" id="coverScaleToggle" aria-label="专辑图随播放状态缩放"><span class="slider"></span></label>
-          </div>
           <div class="setting-item vertical">
             <div class="item-label">液态玻璃样式</div>
             <div class="segmented-control" id="liquidGlassStyleControl">
               <label><input type="radio" name="liquidGlassStyle" value="classic" checked><span>旧液态玻璃</span></label>
               <label><input type="radio" name="liquidGlassStyle" value="refraction"><span>新液态玻璃</span></label>
             </div>
-            <div class="item-desc" style="margin-top: 6px;">新液态玻璃在桌面端 Chromium 上启用 SVG 边缘折射（参数已固化为 160/15/60），其余环境自动降级为磨砂高光；切换后立即生效。</div>
+            <div class="item-desc" style="margin-top: 6px;">新液态玻璃在桌面端 Chromium 上启用 SVG 边缘折射（参数已固化为 160/25/60），其余环境自动降级为磨砂高光；切换后立即生效。</div>
+          </div>
+          <div class="setting-item vertical" id="coverScaleSettingsItem">
+            <div class="item-label">专辑图随播放状态缩放</div>
+            <div class="item-desc">播放时专辑图放大、暂停或取音频时缩小；切歌不改变大小</div>
+            <label class="switch"><input type="checkbox" id="coverScaleToggle" aria-label="专辑图随播放状态缩放"><span class="slider"></span></label>
+          </div>
+        </div>
+        <div class="settings-group" id="dlpTransparentGroup" style="display:none;">
+          <div class="group-title">PiP 桌面歌词</div>
+          <div class="setting-item vertical">
+            <div class="item-label">背景样式</div>
+            <div class="segmented-control" id="dlpBgModeControl">
+              <label><input type="radio" name="dlpBgMode" value="blur" checked><span>专辑图模糊</span></label>
+              <label><input type="radio" name="dlpBgMode" value="transparent"><span>透明背景</span></label>
+            </div>
+            <div class="item-desc" style="margin-top: 6px;">专辑图模糊：以专辑封面高斯模糊作为背景；透明背景：直接透出桌面歌词窗口后方的画面。切换后立即生效（仅 Windows 桌面端）。</div>
           </div>
         </div>
         <div class="settings-group">
@@ -550,7 +558,7 @@
           <div class="setting-item vertical">
             <div class="item-label">API 令牌</div>
             <input type="password" class="ios-input" id="apiTokenInput" placeholder="请输入 API 密钥">
-            <div class="item-desc" style="margin-top: 4px;">大部分服务商使用 Bearer Token 认证。密钥仅保存在会话内存中（关闭标签页即清除），请勿使用高权限密钥。</div>
+            <div class="item-desc" style="margin-top: 4px;">大部分服务商使用 Bearer Token 认证。桌面端密钥经 OS 密钥环加密持久化；网页/移动端仅存会话内存（关闭标签页或重启后需重新输入），请勿使用高权限密钥。</div>
           </div>
 
 <!-- API 端点预设（位于 "API 令牌" 设置项之后） -->
@@ -710,7 +718,7 @@
 		          <div class="setting-item" data-mobile-hidden>
             <div class="item-info">
               <div class="item-label">桌面歌词</div>
-	              <div class="item-desc">通过 PiP 窗口显示桌面歌词，开启后可在播放器右下角控制</div>
+	              <div class="item-desc">通过悬浮歌词窗显示歌词（桌面端为 PiP 窗口，Android 为系统悬浮窗），开启后可在播放器右下角控制</div>
 	            </div>
 	            <label class="switch"><input type="checkbox" id="desktopLyricsToggle" aria-label="桌面歌词"><span class="slider"></span></label>
 	          </div>
@@ -721,6 +729,46 @@
 	            </div>
 	            <label class="switch"><input type="checkbox" id="rememberProgressToggle" aria-label="记住播放进度"><span class="slider"></span></label>
 	          </div>
+        </div>
+
+        <!-- 歌曲缓存管理：默认隐藏，仅当平台桥可用（Windows/Android 客户端）时由 JS 显示 -->
+        <div class="settings-group" id="songCacheSettingsGroup" style="display:none;">
+          <div class="group-title">歌曲缓存</div>
+          <div class="setting-item">
+            <div class="item-info">
+              <div class="item-label">启用歌曲缓存</div>
+              <div class="item-desc">播放过的歌曲会自动缓存到本地，下次点开立即播放；断网也能完整收听（含封面与歌词）</div>
+            </div>
+            <label class="switch"><input type="checkbox" id="songCacheToggle" aria-label="启用歌曲缓存"><span class="slider"></span></label>
+          </div>
+          <div class="setting-item vertical">
+            <div class="item-label">播放多久后开始缓存</div>
+            <div class="segmented-control" id="songCacheThresholdSelector">
+              <label><input type="radio" name="songCacheThreshold" value="10"><span>10 秒</span></label>
+              <label><input type="radio" name="songCacheThreshold" value="30" checked><span>30 秒</span></label>
+              <label><input type="radio" name="songCacheThreshold" value="60"><span>60 秒</span></label>
+              <label><input type="radio" name="songCacheThreshold" value="120"><span>2 分钟</span></label>
+            </div>
+            <div class="item-desc" style="margin-top:4px;">避免只是划过一首歌就占用磁盘</div>
+          </div>
+          <div class="setting-item">
+            <div class="item-info">
+              <div class="item-label">已缓存歌曲</div>
+              <div class="item-desc" id="songCacheStats">正在统计…</div>
+            </div>
+            <button class="ios-btn secondary" id="exportSongCacheIndexBtn" type="button" style="padding:6px 12px;font-size:12px;">导出索引</button>
+            <button class="ios-btn secondary" id="clearSongCacheBtn" type="button" style="padding:6px 12px;font-size:12px; color:var(--error-color);">清空</button>
+          </div>
+          <div class="setting-item">
+            <div class="item-info">
+              <div class="item-label">AutoMix 智能混音</div>
+              <div class="item-desc">缓存命中时用 DJ 式过渡：变速保音高对齐节拍、在乐句边界切入、EQ 分频混合。需先开启歌曲缓存</div>
+            </div>
+            <label class="switch"><input type="checkbox" id="automixToggle" aria-label="AutoMix 智能混音"><span class="slider"></span></label>
+          </div>
+          <div class="item-desc" style="margin:-4px 0 8px 6px; font-size:12px; color:rgba(255,255,255,0.4);">
+            缓存不会自动删除，请定期清理以免占满磁盘
+          </div>
         </div>
 
         <div class="settings-group">
@@ -771,9 +819,10 @@
         <div class="settings-group">
           <div class="group-title">配置迁移</div>
           <div class="setting-item vertical">
-            <div class="item-label">导出配置文件</div>
-            <div class="item-desc">将播放列表与功能设置导出为 JSON 文件，可在桌面/移动应用的"实验性功能 → 导入配置文件"中恢复。API 密钥仅存会话内存（关闭标签页即清除），不在导出文件中。</div>
-            <button class="ios-btn primary" id="exportConfigBtn" style="margin-top:8px;align-self:flex-start;">导出配置文件</button>
+            <div class="item-label">导入配置文件</div>
+            <div class="item-desc">导入从网页版"实验性功能 → 导出配置文件"导出的 JSON 文件，恢复播放列表与功能设置。API 密钥不随配置导出，导入后需重新输入。</div>
+            <button class="ios-btn primary" id="importConfigBtn" style="margin-top:8px;align-self:flex-start;">导入配置文件</button>
+            <input type="file" id="importConfigFile" accept=".json,application/json" style="display:none;">
           </div>
         </div>
       </div>
@@ -878,6 +927,8 @@
               <div class="about-legal-full" id="legalFullText" style="display:none;">
                 <p><strong>第三方服务声明</strong></p>
                 <p>本项目使用的音乐搜索、歌词获取、音频链接解析等功能，依赖于多个第三方 API 服务（包括但不限于 Netease Cloud Music 相关 API、KuGou Music 相关 API 等）。这些第三方 API 服务未经相关版权方官方授权，本项目不对其合法性、稳定性或可用性作出任何保证。</p>
+                <p><strong>开源组件声明（AMLL 歌词引擎）</strong></p>
+                <p>本项目的逐字歌词渲染基于开源项目 <a href="https://github.com/amll-dev/applemusic-like-lyrics" target="_blank" rel="noopener noreferrer" style="color:var(--primary-color);">AMLL (Apple Music-like Lyrics)</a>（@applemusic-like-lyrics/core 0.6.0 · lyric 1.1.0 · ttml 1.0.1），版权归 Steve-xmh 及 AMLL 贡献者所有，按 <a href="https://www.gnu.org/licenses/agpl-3.0.txt" target="_blank" rel="noopener noreferrer" style="color:var(--primary-color);">GNU Affero General Public License v3.0（AGPL-3.0）</a>授权。本项目内置的 AMLL 为含本地性能修改的版本，修改后的源码与可复现构建脚本随项目仓库 tools/amll-build/ 一同分发，并附完整许可证文本（LICENSE-AMLL）与第三方声明（THIRD-PARTY-NOTICES.txt）。AMLL 组件作为独立程序与本播放器聚合，其 AGPL 义务仅及于该组件本身；Harmonia 自身源码按 MIT 许可证授权。</p>
                 <p><strong>版权与使用责任</strong></p>
                 <p>用户应自行承担使用本项目的所有风险，并遵守所在国家/地区的版权法律法规。本项目开发者不对因使用本项目而产生的任何版权纠纷、经济损失或法律责任负责。</p>
                 <p><strong>免责条款</strong></p>
@@ -1149,9 +1200,19 @@
         <span style="font-weight:600;font-size:16px;">分享卡片</span>
         <button class="poster-modal-close" id="posterModalClose" aria-label="关闭分享卡片"><i class="fas fa-times"></i></button>
       </div>
-      <div class="poster-preview-container">
-        <canvas id="posterCanvas" width="1080" height="1920" style="width:100%;max-width:337px;border-radius:16px;display:block;margin:0 auto;"></canvas>
+
+      <!-- 模板切换：role=tablist 让读屏软件识别为标签页。
+           data-share-template 的值必须与 js/lib/share-cards.js 的 TEMPLATES[].id 一致。 -->
+      <div class="poster-template-tabs" role="tablist" aria-label="卡片模板">
+        <button class="poster-template-tab" data-share-template="lyric" role="tab" aria-selected="true">歌词签名</button>
+        <button class="poster-template-tab" data-share-template="hero" role="tab" aria-selected="false">封面海报</button>
+        <button class="poster-template-tab" data-share-template="vinyl" role="tab" aria-selected="false">黑胶</button>
       </div>
+
+      <div class="poster-preview-container">
+        <canvas id="posterCanvas" width="1080" height="1440" role="img" aria-label="分享卡片预览"></canvas>
+      </div>
+
       <div class="poster-actions">
         <button class="ios-btn secondary" id="posterCopyBtn"><i class="fas fa-copy"></i> 复制到剪贴板</button>
         <button class="ios-btn primary" id="posterDownloadBtn"><i class="fas fa-download"></i> 下载卡片</button>
@@ -1159,7 +1220,7 @@
       <div class="poster-footer">
         <div class="poster-footer-line"></div>
         <div class="poster-footer-text">Harmonia Music Player</div>
-        <div class="poster-footer-hint">点击上方按钮复制或下载分享卡片</div>
+        <div class="poster-footer-hint">切换模板后点上方按钮复制或下载</div>
       </div>
     </div>
   </div>
@@ -1276,6 +1337,8 @@
 <script defer src="js/stFlacRepair.js?v=5"></script>
 <script defer src="js/titlebar.js?v=1"></script>
 <script src="js/lib/pure.js?v=3"></script>
+  <script src="js/automix-analysis.js?v=1"></script>
+  <script src="js/automix.js?v=1"></script>
 <!-- 统一请求调度器（非 defer：main.js 是 defer，本文件须先执行完；与 pure.js 同理）。
      提供按 host 并发/限速、GET 在途去重、429 冷却；缺失时 main.js 自动退化为直连 fetch。 -->
 <script src="js/lib/net-scheduler.js?v=1"></script>
@@ -1284,17 +1347,15 @@
 <script src="js/lib/github-feed.js?v=1"></script>
 <!-- 设置内搜索纯函数库（非 defer：main.js 是 defer，本文件须先执行完；与 pure.js 同理） -->
 <script src="js/lib/settings-search.js?v=1"></script>
-<!-- Legacy 歌词引擎（classic script，非 defer：须在 defer 的 main.js 之前求值，
-     否则 legacy 渲染分支读不到 window.HarmoniaLyricEngine 会整体回退旧实现） -->
-<script src="js/lib/lyric-engine.js?v=1"></script>
+<!-- 分享卡片绘制库（非 defer：main.js 是 defer，须保证其执行时 HarmoniaShareCards 已存在） -->
+<script src="js/lib/share-cards.js?v=1"></script>
 <!-- 新液态玻璃折射引擎（仅桌面 Chromium 启用；须早于 main.js 以便初始化时读取） -->
-<script defer src="js/liquid-glass-v2.js?v=1"></script>
+<script defer src="js/liquid-glass-v2.js?v=2"></script>
 <!-- AMLL 动态背景（须早于 main.js：main.js 启动时会调用其 bootstrap） -->
 <script defer src="js/dynamic-bg.js?v=1"></script>
 <script defer src="js/cover-scale.js?v=1"></script>
 <!-- 协议同意门：未同意当前版本《用户协议》/《隐私政策》前强制展示（js/consent.js 控制 hidden 与交互） -->
-<div id="consentGate" role="dialog" aria-modal="true" aria-labelledby="consentTitle" hidden>
-  <div class="consent-card">
+<div id="consentGate" role="dialog" aria-modal="true" aria-labelledby="consentTitle" hidden>  <div class="consent-card">
     <h2 class="consent-title" id="consentTitle" tabindex="-1">用户协议与隐私政策更新</h2>
     <p class="consent-lead">我们更新了<a href="agreement.html" target="_blank" rel="noopener noreferrer">《用户协议》</a>与<a href="privacy.html" target="_blank" rel="noopener noreferrer">《隐私政策》</a>，请您在仔细阅读之后再使用本项目。</p>
     <ul class="consent-points">

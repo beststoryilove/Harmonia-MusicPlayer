@@ -7,14 +7,38 @@
 
 - 仓库根目录：`E:\DeepseekHarness`
 - 这是一个音乐播放器 Web 应用，主文件为 `E:\DeepseekHarness\Harmonia\main.html`，
-  全部逻辑在 `E:\DeepseekHarness\Harmonia\js\main.js`（单文件约 1.3 万行，零缩进风格）。
-  另有 `E:\DeepseekHarness\HarmoniaApp\` 下的打包副本，**本轮只改 `Harmonia\js\main.js`**，
-  不要动副本。
+  全部逻辑在 `E:\DeepseekHarness\Harmonia\js\main.js`（单文件约 1.5 万行，零缩进风格）。
+  另有 `E:\DeepseekHarness\HarmoniaApp\网页源码\` 下的打包副本。
+- **⚠️ 2026-10-02 修正：副本必须同步修改。** 本文档原写"本轮只改 `Harmonia\js\main.js`，
+  不要动副本"，但实测两者是**双源镜像**，其 `st*` 智能过渡区段必须**逐字节一致**，
+  由 `HarmoniaApp/tests/dual-source-parity.test.js` 强制守卫（漂移即测试失败）。
+  因此正确的做法是：**两处同改、逐字一致**，改完校验两区段 SHA-256 相同。
 - 页面通常以 `file://` 协议直接打开（`file:///E:/DeepseekHarness/Harmonia/main.html`）。
 - 音源分两款：**酷狗（kugou）** 与 **网易云（netease）**，均通过
   `https://music-api.gdstudio.xyz/api.php?...` API 取播放链接。
 - 有一个可运行的 Node 单测：`E:\DeepseekHarness\Harmonia\tests\flac-repair.test.mjs`
   （改完必须保证它仍全绿）。改动后请 `node --check Harmonia/js/main.js` 校验语法。
+
+## ⚠️ 归因修正（2026-10-02）—— 本任务已完成
+
+本文档原先把排查方向引向 `onGaplessBufferError` / `error 4`。**那是症状，不是机制**：
+`audioPlayerB.src` 被清空后读 `.src` 会解析成页面地址（`main.html`），
+故"错误 4 + src=main.html"的真正含义只是"错误发生时 B 的 src 是空的"。
+
+真正的机制性根因见
+`docs/superpowers/specs/2026-10-02-smart-transition-smooth-handoff-design.md`：
+**交接时复制 URL 字符串并清空 B，丢弃了唯一已就绪的缓冲** ——
+B 明明已经把下一首缓冲好了，交接却只搬走 URL 字符串再把它清空，
+于是 A 必须重新发起请求、重新缓冲，这就是换歌瞬间卡顿的来源。
+
+**修复状态**：已由 S1 修复（把 4 份复制的交接尾段收敛为单一 `stHandoff()`，
+并**不再清空 B 的 `src`**，保留其已缓冲数据）。不变量由
+`HarmoniaApp/tests/smart-transition-handoff.test.js` 守卫，当前 33 断言全绿。
+
+> 原计划的 S2（引入 `stActiveRole` 角色指针、交接只切指针不复制 `src`）经评估后**取消**：
+> 音频图按元素不可迁移地绑定，且 A/B 两通道职责不对等（`stMixAGain` 为可听通道、
+> `stMixBGain` 为增益 0 的淡化通道且多一个低通），只切指针会导致**静音**。
+> 分析详见实施计划 Task 5。
 
 ## 要修的 Bug（症状）
 

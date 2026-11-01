@@ -1,4 +1,4 @@
-﻿# TTML 歌词三模式渲染 Demo
+# TTML 歌词三模式渲染 Demo
 
 > 把 Harmonia 的 **视觉优先 / 性能优先 / 预览模式** 三条歌词动画通路单独抽出来，
 > 各给 3 个互斥候选实现，共 9 个方案，在**同一段 TTML、同一时钟**下对比。
@@ -337,7 +337,22 @@ C 层是核心：它把「重叠行是否同屏」「背景行是否真的嵌套
 第 8~11 条都归因于同一个教训：**「看起来对」不等于「量出来对」**。
 因此现在有 `tests/css-guards.test.js` 静态守住 9/10 两条。
 
-## 回填建议（未实施）
+## 回填建议（已于 2026-10-06 回填完成）
+
+> **状态更新**：本节的建议**已实施**。引擎已回填到主项目
+> `Harmonia/js/lib/lyric-engine.js`（单文件 classic script，与 `js/lib/pure.js` 同款 UMD 包装），
+> 由 `renderLegacyLyricLines` 在 legacy 通路调用；样式在 `css/lyric-engine.css`。
+> 主项目与 App 端样板（`HarmoniaApp/网页源码/`）均已同步。
+> 本 demo 保持**只读**，继续作为对照与测试素材（主项目的测试会直接引用本目录的样本，
+> 并用 `optimize.js`/`model.js` 做分组语义的分叉契约断言）。
+>
+> 相对本节建议的两处**实际差异**，记录以备后续维护：
+> 1. 入口不是 `renderLegacy(host, lines, preset)` 而是 `mountLyrics(host, lines, { preset })`；
+> 2. 引擎不是逐字副本，而是**分叉**——搬迁时叠加了 5 处项目专属改动（`dataset.time`、
+>    `relayout()`、宿主无尺寸守卫 + `ensureSized()`、`mountLyrics`/`PRESETS`、
+>    `findActiveLines` 的前缀最大行尾剪枝）。差异清单写在 `js/lib/lyric-engine.js` 文件头。
+
+以下为原始建议存档（供对照，勿再按「未实施」理解）：
 
 若要把某个方案搬回 `Harmonia/js/main.js` 的 legacy 通路，最小改动面如下。
 **本 demo 未改动主项目任何文件**，以下仅为建议。

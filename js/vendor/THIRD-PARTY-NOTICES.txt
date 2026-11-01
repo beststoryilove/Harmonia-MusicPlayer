@@ -1,0 +1,50 @@
+Harmonia — 第三方组件声明（THIRD-PARTY NOTICES）
+=================================================
+
+本文件由 tools/amll-build 构建流程随 AMLL 产物一同分发。
+分发任何包含 js/vendor/amll-*.bundle.mjs 或 css/vendor/amll-core.css 的
+Harmonia 副本时，必须保留本文件。
+
+------------------------------------------------------------------------
+1. AMLL (@applemusic-like-lyrics/core / lyric / ttml)
+------------------------------------------------------------------------
+   版本   : core 0.6.0 · lyric 1.1.0 · ttml 1.0.1（npm 官方发行版）
+   版权   : Copyright (c) Steve-xmh 及 AMLL contributors
+   许可证 : GNU Affero General Public License v3.0 only（AGPL-3.0-only）
+   上游   : https://github.com/amll-dev/applemusic-like-lyrics
+   许可证文本: https://www.gnu.org/licenses/agpl-3.0.txt
+
+   本仓库内 js/vendor/ 与 css/vendor/ 中的 AMLL bundle 为**修改版**：
+   含四处性能补丁（isInRenderRange/show 的 O(1) 索引、被裁剪行不施加
+   最大半径模糊等），补丁定义与可复现构建脚本随本仓库
+   tools/amll-build/ 分发（package.json · build.mjs · patch-core.mjs ·
+   amll-core-entry.mjs · amll-lyric-entry.mjs）。
+
+   AGPL-3.0 说明：本程序与 AMLL 组件属于独立程序的聚合（mere
+   aggregation）。AMLL 组件按 AGPL-3.0 授权分发；Harmonia 自身源码
+   仍按其原有 MIT 许可证授权。通过网络服务方式使用网页版时，AMLL
+   修改版的对应源码以本仓库 tools/amll-build/ 的形式提供。
+
+------------------------------------------------------------------------
+2. 随 AMLL 一起打包的依赖（仅 amll-bg.bundle.mjs —— 动态背景按需模块）
+------------------------------------------------------------------------
+   PixiJS (@pixi/app, @pixi/core, @pixi/display, @pixi/sprite,
+          @pixi/ticker, @pixi/math, @pixi/utils, @pixi/runner,
+          @pixi/settings, @pixi/constants, @pixi/color,
+          @pixi/filter-blur, @pixi/filter-bulge-pinch,
+          @pixi/filter-color-matrix) 7.4.3 / 5.1.1
+     MIT License — https://pixijs.com — (c) 2013-2026 PixiJS Team
+   gl-matrix 4.0.0-beta.2
+     MIT License — https://github.com/toji/gl-matrix
+
+------------------------------------------------------------------------
+3. amll-core.bundle.mjs / amll-lyric.bundle.mjs 运行时依赖（MIT）
+------------------------------------------------------------------------
+   bezier-easing 3.x — MIT — https://github.com/gre/bezier-easing
+   @ungap/structured-clone — MIT — https://github.com/ungap/structured-clone
+
+------------------------------------------------------------------------
+4. 完整许可证文本
+------------------------------------------------------------------------
+   AGPL-3.0 全文随仓库 LICENSE-AMLL 文件分发（tools/amll-build/ 与
+   仓库根目录各一份）；MIT 文本见各上游仓库。

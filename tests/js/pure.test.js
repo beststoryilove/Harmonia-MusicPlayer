@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const { describe, it } = require('node:test');
 
 const { escapeHtml, formatTime, normalizeTrack, normalizeMusicSource, parseLyrics } = require('../../js/lib/pure.js');
-const { spatial3dDelaySeconds, isCreditLine, isArtistCreditLine, computeArtistMarquee } = require('../../js/lib/pure.js');
+const { spatial3dDelaySeconds, isCreditLine, isArtistCreditLine, computeArtistMarquee, computeSyncedMarqueePair } = require('../../js/lib/pure.js');
 
 // ── escapeHtml ──────────────────────────────────────────────
 describe('escapeHtml', () => {
@@ -378,5 +378,114 @@ describe('computeArtistMarquee', () => {
     assert.equal(r.textW, 601);
     assert.equal(r.viewportW, 420);
     assert.equal(computeArtistMarquee(NaN, 420, CFG).textW, 0);
+  });
+});
+
+// ── computeSyncedMarqueePair（歌名/歌手两行联合同步时序）──────
+describe('computeSyncedMarqueePair', () => {
+  const CFG = { speedPxPerSec: 30, holdMs: 3000, gapPx: 48 };
+
+  it('没有任何行需要滚动时 scrolling=false', () => {
+    const r = computeSyncedMarqueePair([{ textW: 110, viewportW: 420 }, { textW: 200, viewportW: 420 }], CFG);
+    assert.equal(r.scrolling, false);
+    assert.deepEqual(r.rows, []);
+    assert.equal(r.cycleMs, 0);
+  });
+
+  it('仅一行滚动：该行占满整周期（滚完停 holdMs，等价旧行为）', () => {
+    const r = computeSyncedMarqueePair([
+      { textW: 110, viewportW: 420 },   // 歌名：短，不滚
+      { textW: 601, viewportW: 420 }    // 歌手：滚
+    ], CFG);
+    assert.equal(r.scrolling, true);
+    assert.equal(r.rows.length, 1);
+    const row = r.rows[0];
+    assert.equal(row.distance, 649);
+    assert.equal(row.scrollMs, 21633.33);
+    assert.equal(row.isFasterRow, false);
+    /* 周期 = 21633.33 + 3000 = 24633.33；pct = 21633.33 / 24633.33 * 100 = 87.821 */
+    assert.equal(r.cycleMs, 24633.33);
+    assert.equal(row.pct, 87.821);
+  });
+
+  it('两行都滚动：共用周期 = 慢行滚动时长 + holdMs（需求②核心）', () => {
+    const r = computeSyncedMarqueePair([
+      { textW: 800, viewportW: 420 },   // 歌名：滚 848px → 28266.67ms（慢行）
+      { textW: 601, viewportW: 420 }    // 歌手：滚 649px → 21633.33ms（快行）
+    ], CFG);
+    assert.equal(r.scrolling, true);
+    assert.equal(r.rows.length, 2);
+    assert.equal(r.cycleMs, 31266.67);  // 28266.67 + 3000
+    const [title, artist] = r.rows;
+    /* 慢行：滚动段占比按真实滚动时长 / 周期，到点后停满整段 holdMs */
+    assert.equal(title.scrollMs, 28266.67);
+    assert.equal(title.pct, 90.405);    // 28266.67 / 31266.67 * 100
+    assert.equal(title.isFasterRow, false);
+    /* 快行：提前到点（pct 更小），终点静止等待 = 等慢行 + 共同停顿 */
+    assert.equal(artist.scrollMs, 21633.33);
+    assert.equal(artist.pct, 69.19);    // 21633.33 / 31266.67 * 100
+    assert.equal(artist.isFasterRow, true);
+    assert.ok(artist.pct < title.pct, '快行到点必须早于慢行');
+  });
+
+  it('两行等长滚动：双方都视为慢行（isFasterRow=false，pct 相同）', () => {
+    const r = computeSyncedMarqueePair([
+      { textW: 601, viewportW: 420 },
+      { textW: 601, viewportW: 420 }
+    ], CFG);
+    assert.equal(r.rows.length, 2);
+    assert.equal(r.rows[0].isFasterRow, false);
+    assert.equal(r.rows[1].isFasterRow, false);
+    assert.equal(r.rows[0].pct, r.rows[1].pct);
+    assert.equal(r.cycleMs, 24633.33);
+  });
+
+  it('rows 顺序保持调用方行序（返回行序与入参剔除不滚动行后一一对应）', () => {
+    const r = computeSyncedMarqueePair([
+      { textW: 601, viewportW: 420 },   // 649px → 快行
+      { textW: 800, viewportW: 420 }    // 848px → 慢行
+    ], CFG);
+    assert.equal(r.rows[0].scrollMs, 21633.33);   // 第一行（快）
+    assert.equal(r.rows[1].scrollMs, 28266.67);   // 第二行（慢）
+    assert.equal(r.rows[0].isFasterRow, true);
+    assert.equal(r.rows[1].isFasterRow, false);
+  });
+
+  it('非法 rows 元素 / 非法宽高不抛错', () => {
+    const r = computeSyncedMarqueePair([null, { textW: NaN, viewportW: 420 }, { textW: 601, viewportW: -1 }], CFG);
+    assert.equal(r.scrolling, false);
+    assert.doesNotThrow(() => computeSyncedMarqueePair([], CFG));
+    assert.doesNotThrow(() => computeSyncedMarqueePair(undefined, CFG));
+  });
+
+  it('非法 opts 回退默认值（speed<=0 / hold<0 / gap NaN）', () => {
+    const r = computeSyncedMarqueePair(
+      [{ textW: 601, viewportW: 420 }, { textW: 800, viewportW: 420 }],
+      { speedPxPerSec: 0, holdMs: -1, gapPx: NaN }
+    );
+    assert.equal(r.scrolling, true);
+    assert.equal(r.cycleMs, 31266.67);  // speed→30, hold→3000, gap→48
+    assert.ok(isFinite(r.cycleMs));
+  });
+
+  it('省略 opts 使用默认配置', () => {
+    const r = computeSyncedMarqueePair([{ textW: 601, viewportW: 420 }]);
+    assert.equal(r.cycleMs, 24633.33);
+  });
+
+  it('pct 恒在 (0,100) 开区间（任意行组合）', () => {
+    for (const tw of [421, 601, 800, 1200, 5000]) {
+      const r = computeSyncedMarqueePair([{ textW: tw, viewportW: 420 }, { textW: 700, viewportW: 420 }], CFG);
+      for (const row of r.rows) {
+        assert.ok(row.pct > 0 && row.pct < 100, 'textW=' + tw + ' pct=' + row.pct);
+      }
+    }
+  });
+
+  it('速度恒定：快行静止等待不改变其滚动速度（distance/scrollMs 与单行版一致）', () => {
+    const solo = computeArtistMarquee(601, 420, CFG);
+    const pair = computeSyncedMarqueePair([{ textW: 601, viewportW: 420 }, { textW: 1200, viewportW: 420 }], CFG);
+    assert.equal(pair.rows[0].distance, solo.distance);
+    assert.equal(pair.rows[0].scrollMs, solo.scrollMs);
   });
 });
