@@ -142,6 +142,10 @@ const lyricsRendererModeRadios = document.querySelectorAll('input[name="lyricsRe
      改为单个 LayoutReason 值。相关调用点见 amllSetLyricLinesNoBurst / attemptLoad。 */
 const AMLL_VENDOR_CORE_URL = './js/vendor/amll-core.bundle.mjs';
 const AMLL_VENDOR_LYRIC_URL = './js/vendor/amll-lyric.bundle.mjs';
+/* 动态背景按需模块（BackgroundRender/MeshGradientRenderer + @pixi/*，约 363KB）。
+   2026-10-31 引擎拆分后歌词 core 不再导出背景渲染器，故动态背景必须单独加载本文件；
+   默认关 ⇒ 默认会话不下载/解析它。见 js/vendor/THIRD-PARTY-NOTICES.txt。 */
+const AMLL_VENDOR_BG_URL = './js/vendor/amll-bg.bundle.mjs';
 const AMLL_CORE_ESM_URL = 'https://esm.sh/@applemusic-like-lyrics/core@0.6.0?bundle';
 const AMLL_LYRIC_ESM_URL = 'https://esm.sh/@applemusic-like-lyrics/lyric@1.1.0?bundle';
 const AMLL_TTML_DB_MIRROR = 'https://amlldb.bikonoo.com/ncm-lyrics/';
@@ -2369,6 +2373,11 @@ let kugouVipOperationInProgress = false;
 let kugouVipLastDetail = null;
 let amllCoreModule = null;
 let amllLyricModule = null;
+/* 动态背景专用模块（BackgroundRender/MeshGradientRenderer + @pixi/*）。
+   与 amllCoreModule 分离：歌词 core 自 2026-10-31 起是歌词-only，不含背景渲染器。
+   仅当动态背景开关打开时才由 HarmoniaDynamicBgHost.ensureEngine() 按需加载。 */
+let amllBgModule = null;
+let amllBgReadyPromise = null;
 let amllPlayer = null;
 let amllPlayerReadyPromise = null;
 let lastAmlLError = null;
@@ -5535,6 +5544,31 @@ amllPlayer = null;
 try { window.HarmoniaDynamicBg?.onPageHide?.(event); } catch (error) { console.warn('[DynamicBg] 卸载清理失败:', error); }
 }, { once: true });
 }
+/* 模块加载：本地 vendor 优先，CDN 兜底。
+ *
+ * 两处易错点，均以实测复现后修正：
+ *  1) 相对说明符必须显式解析成绝对 URL。动态 import 的相对说明符是相对于
+ *     「发起 import 的模块」而非页面解析的——main.js 位于 /js/ 下，
+ *     直接 import('./js/vendor/x.mjs') 会被解析成 /js/js/vendor/x.mjs。
+ *     这里统一用 document.baseURI 归一。
+ *  2) file:// 页面下 Chromium 的模块 CORS 规则会拒绝动态 import 本地 ESM，
+ *     故该协议下改走 fetch → Blob URL → import（vendor 产物自包含，无内部相对依赖）。
+ *
+ * ★ 必须是**顶层函数**：调用方不只有 ensureAMLLPlayer，还有顶层注册的
+ *   window.HarmoniaDynamicBgHost.ensureEngine（动态背景按需加载背景模块）。
+ *   历史缺陷（2026-11-01 修复）：本函数曾被写在 ensureAMLLPlayer 内部，宿主桥接
+ *   在顶层调用它 → ReferenceError: importAmllModule is not defined，被 dynamic-bg.js
+ *   的 catch 吞成「启用失败」，动态背景整体不可用。
+ *   回归守卫见 HarmoniaApp/tests/dynamic-bg-settings.test.js。 */
+async function importAmllModule(url) {
+const isAbsolute = /^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(url) || /^(?:data|blob):/i.test(url);
+const resolved = isAbsolute ? url : new URL(url, document.baseURI).href;
+if (!resolved.startsWith('file:')) return import(resolved);
+const res = await fetch(resolved);
+if (!res.ok) throw new Error('AMLL 本地模块加载失败: HTTP ' + res.status);
+const text = await res.text();
+return import(URL.createObjectURL(new Blob([text], { type: 'text/javascript' })));
+}
 async function ensureAMLLPlayer() {
 if (amllPlayer) {
 const existingElement = getAMLLPlayerElement(amllPlayer);
@@ -5548,24 +5582,6 @@ amLyrics.appendChild(existingElement);
 return amllPlayer;
 }
 if (amllPlayerReadyPromise) return amllPlayerReadyPromise;
-/* 模块加载：本地 vendor 优先，CDN 兜底。
- *
- * 两处易错点，均以实测复现后修正：
- *  1) 相对说明符必须显式解析成绝对 URL。动态 import 的相对说明符是相对于
- *     「发起 import 的模块」而非页面解析的——main.js 位于 /js/ 下，
- *     直接 import('./js/vendor/x.mjs') 会被解析成 /js/js/vendor/x.mjs。
- *     这里统一用 document.baseURI 归一。
- *  2) file:// 页面下 Chromium 的模块 CORS 规则会拒绝动态 import 本地 ESM，
- *     故该协议下改走 fetch → Blob URL → import（vendor 产物自包含，无内部相对依赖）。 */
-async function importAmllModule(url) {
-const isAbsolute = /^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(url) || /^(?:data|blob):/i.test(url);
-const resolved = isAbsolute ? url : new URL(url, document.baseURI).href;
-if (!resolved.startsWith('file:')) return import(resolved);
-const res = await fetch(resolved);
-if (!res.ok) throw new Error('AMLL 本地模块加载失败: HTTP ' + res.status);
-const text = await res.text();
-return import(URL.createObjectURL(new Blob([text], { type: 'text/javascript' })));
-}
 /* 候选来源按优先级排列：本地 vendor → esm.sh → esm.sh 重试。
    原实现第三个候选是 jsdelivr，但实测该 CDN 在部分网络下已不可达，改用 esm.sh 重试。 */
 const AMLL_MODULE_CANDIDATES = [
@@ -5655,10 +5671,13 @@ if (raw === null) return DYNAMIC_BG_SPEED_DEFAULT;
 return clampDynamicBgSpeed(raw);
 }
 /* ── AMLL 动态背景宿主桥接（js/dynamic-bg.js 通过它反向取用主程序状态）──────────
-   注意：注册语句必须晚于其全部依赖的初始化位置——依赖 amllCoreModule/amllPlayer
-   （let，见文件前段）与 isMobile()（函数声明，上方已定义）。历史上 spatial3d 引导块
-   因早于依赖声明而触发 TDZ 并被 try/catch 静默吞掉（见
+   注意：注册语句必须晚于其全部依赖的初始化位置——依赖 amllBgModule/amllBgReadyPromise
+   /amllCoreModule/amllPlayer（let，见文件前段）与 isMobile()（函数声明，上方已定义）。
+   历史上 spatial3d 引导块因早于依赖声明而触发 TDZ 并被 try/catch 静默吞掉（见
    HarmoniaApp/tests/spatial3d-bootstrap.test.js），此处沿用同一防线的约束。
+   ★ 同理，ensureEngine 调用的 importAmllModule 也必须是**顶层**函数（见其注释）：
+     它曾嵌在 ensureAMLLPlayer 内部，导致桥接在顶层调用时报
+     ReferenceError 并被 dynamic-bg.js 吞成「启用失败」。
    动态背景模块只依赖本契约，不直接读 localStorage、不自行判定运行平台。 */
 window.HarmoniaDynamicBgHost = {
 isEnabled() {
@@ -5671,31 +5690,46 @@ clampSpeed(value) {
 return clampDynamicBgSpeed(value);
 },
 getCoreModule() {
-return amllCoreModule || null;
+/* 必须返回**含背景渲染器**的模块。2026-10-31 引擎拆分后 amllCoreModule 是
+   「歌词-only」core（只有 LyricPlayer 等 5 个导出），交给 dynamic-bg.js 会让它
+   抛「AMLL Core 未导出 BackgroundRender / MeshGradientRenderer」。
+   故这里只在背景模块已就绪时交出它，歌词模块即使已加载也不能顶替。 */
+return amllBgModule || null;
 },
-/* 惰性取引擎：只加载 core 模块，不创建歌词播放器。
-   若歌词引擎已加载则直接复用（不产生任何网络请求）；否则按与 ensureAMLLPlayer
-   相同的候选顺序单独拉取 core。刻意不调用 ensureAMLLPlayer()——那会实例化
-   LyricPlayer 并把它挂进 #amLyrics，在「经典布局」模式下属于可见副作用。 */
+/* 惰性取引擎：加载**动态背景专用**模块（BackgroundRender + MeshGradientRenderer
+    + @pixi/*，约 363KB），不创建歌词播放器。
+   本地端走 js/vendor/amll-bg.bundle.mjs；网页端（CDN 部署）没有该产物，
+   走 esm.sh 全量 core（其自带背景渲染器），两者都对 dynamic-bg.js 呈现同一契约。
+   刻意不调用 ensureAMLLPlayer()——那会实例化 LyricPlayer 并挂进 #amLyrics，
+   在「经典布局」模式下属于可见副作用。 */
 async ensureEngine() {
-if (amllCoreModule) return amllCoreModule;
-const candidates = [AMLL_VENDOR_CORE_URL, AMLL_CORE_ESM_URL, AMLL_CORE_ESM_URL];
+if (amllBgModule) return amllBgModule;
+if (amllBgReadyPromise) return amllBgReadyPromise;
+amllBgReadyPromise = (async () => {
+const candidates = [AMLL_VENDOR_BG_URL, AMLL_CORE_ESM_URL, AMLL_CORE_ESM_URL];
 let lastErr = null;
 for (let i = 0; i < candidates.length; i++) {
 try {
 if (i > 0) await new Promise(r => setTimeout(r, i * 1000));
 const mod = await importAmllModule(candidates[i]);
 if (!mod || !mod.BackgroundRender || !mod.MeshGradientRenderer) {
-throw new Error('AMLL Core 缺少动态背景导出');
+throw new Error('AMLL 背景模块缺少 BackgroundRender / MeshGradientRenderer 导出');
 }
-amllCoreModule = mod;
+amllBgModule = mod;
 return mod;
 } catch (err) {
 lastErr = err;
-console.warn(`[DynamicBg] Core 加载失败 (第${i + 1}次):`, err);
+console.warn(`[DynamicBg] 背景引擎加载失败 (第${i + 1}次):`, err);
 }
 }
-throw lastErr || new Error('AMLL Core 加载失败');
+throw lastErr || new Error('AMLL 背景引擎加载失败');
+})();
+try {
+return await amllBgReadyPromise;
+} catch (err) {
+amllBgReadyPromise = null;   /* 失败不缓存，开关重开/自动重试可再来一次 */
+throw err;
+}
 },
 isMobile,
 isPlaying() {
