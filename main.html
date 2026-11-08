@@ -32,8 +32,11 @@
 <link rel="stylesheet" href="css/variables.css"/>
 <link rel="stylesheet" href="css/titlebar.css?v=2"/>
 <link rel="stylesheet" href="css/base.css"/>
+<link rel="stylesheet" href="css/fab-island.css?v=1"/>
 <!-- 新液态玻璃材质层（仅在 <html data-glass-style="refraction"> 时生效） -->
 <link rel="stylesheet" href="css/liquid-glass-v2.css?v=2"/>
+<!-- 统一窗口（模态）公共外壳：遮罩 + 居中面板。必须在 liquid-glass-v2.css 之后、layout.css 之前 -->
+<link rel="stylesheet" href="css/dialog.css"/>
 <link rel="stylesheet" href="css/layout.css"/>
 <link rel="stylesheet" href="css/sidebar.css"/>
 <link rel="stylesheet" href="css/search.css"/>
@@ -159,34 +162,43 @@
 
   <!-- 菜单按钮 -->
 
-  <div class="menu-toggle" id="menuToggle" role="button" tabindex="0" aria-label="打开播放列表菜单">
-    <i class="fas fa-bars"></i>
+  <div class="menu-toggle" id="menuToggle" role="button" tabindex="0" aria-label="打开播放列表菜单" aria-controls="sidebar" aria-expanded="false">
+    <svg class="menu-toggle-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
   </div>
 
-  <!-- FAB menu -->
-  <div class="fab-menu" id="fabMenu">
-    <div class="fab-items" id="fabItems" role="menu" aria-label="快捷操作菜单">
-      <div class="fab-item" data-action="mv" title="MV 播放" role="menuitem" tabindex="0" aria-label="MV 播放">
-        <i class="fas fa-video"></i>
-      </div>
-      <div class="fab-item" data-action="share" title="分享卡片" role="menuitem" tabindex="0" aria-label="分享卡片">
-        <i class="fas fa-image"></i>
-      </div>
-		      <div class="fab-item" data-action="pip" title="迷你播放器" role="menuitem" tabindex="0" aria-label="迷你播放器">
-		        <i class="fas fa-window-restore"></i>
-		      </div>
-	      <div class="fab-item" data-action="lyrics-rerequest" title="重新请求歌词" role="menuitem" tabindex="0" aria-label="重新请求歌词">
-        <i class="fas fa-rotate-right"></i>
-      </div>
-      <div class="fab-item" data-action="discover" title="发现音乐（排行榜/私人FM/每日推荐）" role="menuitem" tabindex="0" aria-label="发现音乐">
-        <i class="fas fa-music"></i>
-      </div>
-      <div class="fab-item" data-action="settings" title="设置" role="menuitem" tabindex="0" aria-label="设置">
-        <i class="fas fa-cog"></i>
-      </div>
-    </div>
-    <div class="fab-main" id="fabMain" role="button" tabindex="0" aria-label="打开快捷操作菜单">
+  <!-- FAB menu —— 竖向灵动岛（玻璃舱向下生长 + 舱内滑动吸附） -->
+  <!-- 舱体同时带 .liquid-glass（唯一 backdrop-filter 承载者）与 .fab-island（结构/动画）；
+       .fab-item 上的 z-index:2 是为了盖住 .liquid-glass::before 的高光层。 -->
+  <div class="fab-menu fab-island liquid-glass" id="fabMenu">
+    <div class="fab-main" id="fabMain" role="button" tabindex="0" aria-label="打开快捷操作菜单" aria-expanded="false" aria-controls="fabViewport">
       <i class="fas fa-ellipsis"></i>
+    </div>
+
+    <!-- 空白首格：拖拽手柄位。常驻可见，不随轨道滚动；松手落在它上面 = 取消关闭。 -->
+    <div class="fab-handle" id="fabHandle" aria-hidden="true"></div>
+
+    <!-- 视口裁剪 + 内部轨道可上下滑动 -->
+    <div class="fab-viewport" id="fabViewport" role="menu" aria-label="快捷操作菜单">
+      <div class="fab-track" id="fabTrack">
+        <div class="fab-item" data-action="mv" title="MV 播放" role="menuitem" tabindex="0" aria-label="MV 播放">
+          <i class="fas fa-video"></i>
+        </div>
+        <div class="fab-item" data-action="share" title="分享卡片" role="menuitem" tabindex="0" aria-label="分享卡片">
+          <i class="fas fa-image"></i>
+        </div>
+        <div class="fab-item" data-action="pip" title="迷你播放器" role="menuitem" tabindex="0" aria-label="迷你播放器">
+          <i class="fas fa-window-restore"></i>
+        </div>
+        <div class="fab-item" data-action="lyrics-rerequest" title="重新请求歌词" role="menuitem" tabindex="0" aria-label="重新请求歌词">
+          <i class="fas fa-rotate-right"></i>
+        </div>
+        <div class="fab-item" data-action="discover" title="发现音乐（排行榜/私人FM/每日推荐）" role="menuitem" tabindex="0" aria-label="发现音乐">
+          <i class="fas fa-music"></i>
+        </div>
+        <div class="fab-item" data-action="settings" title="设置" role="menuitem" tabindex="0" aria-label="设置">
+          <i class="fas fa-cog"></i>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -251,12 +263,12 @@
 </div>
 
 <!-- 设置模态框 -->
-	<div class="modal-overlay settings-modal-overlay" id="settingsModalOverlay" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
-		  <div class="settings-container liquid-glass">
+	<div class="modal-overlay settings-modal-overlay dialog" id="settingsModalOverlay" aria-hidden="true">
+		  <div class="settings-container liquid-glass dialog__surface" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
 		    <div class="settings-sidebar">
 	      <div class="sidebar-header">
 	        <i class="fas fa-cog"></i>
-	        <span id="settingsTitle">设置</span>
+	        <span id="settingsTitle" tabindex="-1">设置</span>
 	      </div>
       <div class="settings-nav" role="tablist">
         <div class="nav-item active" data-tab="lyrics" role="tab" id="settingsTabLyrics" aria-selected="true" tabindex="0"><i class="fas fa-font"></i> 歌词</div>
@@ -947,15 +959,19 @@
 </div>
 
   <!-- 侧拉抽屉 -->
+  <!-- ↑ 上面这行是「设置区结束」的扫描锚点：tests/js/settings-search.test.js 用它切出设置区文本块，
+       块内每个汉字都必须在 js/lib/settings-search.js 的拼音表里。删掉它 → 扫描范围退化成整个文件 →
+       播放列表区域的汉字落进拼音表缺口 → 设置内搜索的拼音匹配失效。勿删。 -->
+  <!-- 播放列表窗口（原左侧抽屉，Task 2：遮罩 + 居中面板） -->
   <!-- "加入歌单" 浮动菜单 -->
   <div class="sim-backdrop" id="simBackdrop"></div>
   <div class="sidebar-item-menu" id="sidebarItemMenu"></div>
 
-  <div class="sidebar-overlay" id="sidebarOverlay"></div>
-  <div class="sidebar" id="sidebar">
+  <div class="sidebar-overlay dialog" id="sidebarOverlay" aria-hidden="true">
+  <div class="sidebar dialog__surface" id="sidebar" role="dialog" aria-modal="true" aria-labelledby="playlistTitle" tabindex="-1">
     <div class="sidebar-header">
-      <div class="sidebar-title">Harmonia</div>
-      <button class="sidebar-close" id="sidebarClose" aria-label="关闭侧边栏">
+      <div class="sidebar-title dialog__title" id="playlistTitle" tabindex="-1">播放列表</div>
+      <button class="sidebar-close" id="sidebarClose" aria-label="关闭播放列表">
         <i class="fas fa-times"></i>
       </button>
     </div>
@@ -997,6 +1013,11 @@
       </div>
     </div>
 
+    <!-- 会话返回条槽位：必须在 .sidebar-content **之外**，
+         否则「播放歌单时顶部的返回原先列表」会随歌曲列表一起滚走。
+         内容由 js/main.js 的 renderSessionBar() 写入，空时由 CSS 折叠。 -->
+    <div class="playlist-session-slot" id="playlistSessionSlot"></div>
+
     <div class="sidebar-content">
       <div class="sidebar-items" id="playlistItems"></div>
 
@@ -1029,7 +1050,6 @@
           </div>
           <div class="playlist-detail-actions">
             <button class="pd-action-btn primary" id="playPlaylistBtn"><i class="fas fa-play"></i> 播放全部</button>
-            <button class="pd-action-btn danger" id="deletePlaylistBtn" title="删除歌单"><i class="fas fa-trash"></i></button>
           </div>
         </div>
         <div class="playlist-track-list" id="playlistTrackList"></div>
@@ -1054,6 +1074,7 @@
         <i class="fas fa-trash"></i> 移除选中
       </button>
     </div>
+  </div>
   </div>
 
   <!-- 主播放器 -->
@@ -1094,12 +1115,7 @@
           <div class="progress-info">
             <span class="time" id="currentTime">0:00</span>
             <div class="quality-tag">
-              <svg class="quality-icon" viewBox="0 0 24 24" fill="none">
-                <rect x="3" y="5" width="18" height="14" rx="2" stroke="currentColor" stroke-width="2"/>
-                <path d="M7 15V9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-                <path d="M12 15V9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-                <path d="M17 15V9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-              </svg>
+              <svg class="quality-icon" viewBox="0 0 30 20" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><g clip-path="url(#clip0_207_8)"><path d="M16.0117 1.81812C18.4258 1.81812 19.8776 4.78099 20.958 7.92092L21.0631 8.23024L21.1659 8.54011L21.2666 8.84995C21.5987 9.88202 21.8972 10.9037 22.1828 11.8167C22.839 8.96008 22.4949 8.34671 23.1979 8.34671C23.4594 8.34671 23.724 8.53256 23.724 8.87123C23.724 9.0083 23.5105 10.461 23.2136 11.9166L23.1588 12.1809L23.1023 12.4436C23.0068 12.8791 22.9051 13.3002 22.8009 13.6704C25.8224 21.9469 28.0659 11.0453 28.3194 8.81691C28.3564 8.49556 28.5879 8.34672 28.8219 8.34672C29.1344 8.34672 29.3907 8.59283 29.3418 8.96318C28.8009 12.5671 27.9689 18.1818 24.5482 18.1818C22.6604 18.1818 21.5992 16.6374 20.7611 14.8678C20.179 13.6722 19.6841 12.2511 19.2288 10.8221L19.1203 10.4791C19.0844 10.3648 19.0487 10.2505 19.0132 10.1364L18.9073 9.79479C17.8713 6.44275 16.9926 3.33702 15.6457 3.33702C14.9875 3.33702 14.4995 4.05555 14.4657 4.05555C14.4036 4.05555 14.3548 3.76279 13.7401 2.96069C14.3251 2.26231 15.1314 1.81812 16.0117 1.81812ZM4.80934 1.82692C10.1957 1.82692 10.6747 16.6849 13.7232 16.6849C14.0811 16.6849 14.4669 16.4581 14.8886 15.9443C15.122 16.3577 15.3613 16.7247 15.6089 17.0478C15.0004 17.774 14.2433 18.1812 13.2952 18.1812C9.88906 18.1807 8.42559 12.2177 7.16605 8.19178C6.86941 9.48319 6.71544 10.6519 6.65516 11.1766C6.61775 11.5101 6.38397 11.662 6.14846 11.662C5.88728 11.662 5.62398 11.4752 5.62398 11.1416C5.62398 11.1167 5.62545 11.091 5.62848 11.0646C5.80292 9.74118 6.15443 7.73614 6.54802 6.3382C6.02411 4.90309 5.36971 3.33458 4.40561 3.33458C2.45924 3.33458 1.34461 8.44844 1.03117 11.1766C0.993764 11.5101 0.759979 11.662 0.524468 11.662C0.263303 11.662 0 11.4752 0 11.1416C0 11.1167 0.00146422 11.091 0.00449843 11.0646C0.0496669 10.7219 0.0980906 10.373 0.15073 10.0213L0.196904 9.71916C0.204779 9.66871 0.212746 9.61823 0.220807 9.56772L0.27033 9.26437C0.887195 5.57133 2.03712 1.82692 4.80934 1.82692ZM10.3981 1.81878C11.3654 1.81878 12.4031 2.34503 13.2976 3.57969C13.3476 3.63964 13.849 4.45427 14.0072 4.73669C14.554 5.77231 15.0302 7.038 15.4694 8.354L15.5832 8.69833C16.8447 12.5534 17.8174 16.7028 19.3326 16.7028C19.6918 16.7028 20.0814 16.4697 20.5126 15.9442C20.746 16.3575 20.9852 16.7245 21.2329 17.0476C20.6259 17.7724 19.8691 18.1812 18.9192 18.1812C13.565 18.1804 12.983 3.3313 10.0333 3.3313C9.36758 3.3313 8.87559 4.05559 8.84162 4.05559C8.7795 4.05559 8.7307 3.76287 8.11611 2.96083C8.7168 2.24348 9.52906 1.81878 10.3981 1.81878Z" fill="currentColor"></path></g><defs><clipPath id="clip0_207_8"><rect width="30" height="20" fill="currentColor"></rect></clipPath></defs></svg>
               <span id="qualityText">无损</span>
             </div>
             <span class="time" id="duration">0:00</span>
@@ -1376,6 +1392,10 @@
 </div>
 <!-- 协议同意门逻辑（defer，先于 main.js：弹窗先就位，播放器初始化在其下进行） -->
 <script defer src="js/consent.js?v=1"></script>
+<!-- FAB 竖向灵动岛手势引擎（defer，先于 main.js：main.js 启动时调用其 init） -->
+<script defer src="js/fab-island.js?v=1"></script>
+<!-- 统一窗口生命周期控制器（defer，须早于 main.js：main.js 要用 window.HarmoniaDialogManager 接线） -->
+<script defer src="js/dialog-manager.js"></script>
 <script defer src="js/main.js"></script>
 </body>
 </html>

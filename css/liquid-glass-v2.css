@@ -61,7 +61,7 @@
    故只有 .player-controls（全项目唯一没有 position 声明的目标）需要在下方单列补上。 */
 [data-glass-style="refraction"] .liquid-glass,
 [data-glass-style="refraction"] .dynamic-island,
-[data-glass-style="refraction"] .sidebar,
+[data-glass-style="refraction"] .dialog__surface.sidebar,
 [data-glass-style="refraction"] .player-controls,
 [data-glass-style="refraction"] .player-more-tabs,
 [data-glass-style="refraction"] .player-content-modal,
@@ -127,7 +127,7 @@
    .dynamic-island::after 等旧高光同样在此模式下由本文件接管）。 */
 [data-glass-style="refraction"] .liquid-glass::after,
 [data-glass-style="refraction"] .dynamic-island::after,
-[data-glass-style="refraction"] .sidebar::after,
+[data-glass-style="refraction"] .dialog__surface.sidebar::after,
 [data-glass-style="refraction"] .player-controls::after,
 [data-glass-style="refraction"] .player-more-tabs::after,
 [data-glass-style="refraction"] .player-content-modal::after,
@@ -138,31 +138,18 @@
 
 /* ---------- 逐元素微调 ---------- */
 
-/* 设置面板 / 发现弹窗：内容较多，顶部高光收窄，避免影响可读性 */
+/* 设置面板 / 发现弹窗 / 播放列表窗口：内容较多，顶部高光收窄，避免影响可读性 */
 [data-glass-style="refraction"] .settings-container,
+[data-glass-style="refraction"] .dialog__surface.sidebar,
 [data-glass-style="refraction"] .discovery-modal {
   background: var(--lgv2-glow-narrow), var(--lgv2-tint) !important;
 }
 
-/* 侧边栏：右缘为分界线，描边环只保留右侧与上下，避免左缘出现亮边。
-   左缘亮线有两个独立来源，必须同时处理（实测逐层归因，x=0 列均值亮度）：
-     1) 描边环 ::before 的 1.2px padding 区画满一圈 → padding-left 置 0（贡献约 42.7）；
-     2) 通用材质 box-shadow 里的 `inset 1px 0 0 rgba(255,255,255,0.22)` 左内高光
-        → 需在本条覆盖 box-shadow 去掉它（贡献约 50.3，是主因）。
-   只做其一时 x=0 仍比 classic 亮 50+，两条都做才回到 classic 水平。 */
-[data-glass-style="refraction"] .sidebar {
-  border-right: 1px solid rgba(255, 255, 255, 0.16) !important;
-  border-left: none !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.55),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.14),
-    inset -1px 0 0 rgba(255, 255, 255, 0.22),
-    var(--lgv2-shadow) !important;
-}
-
-[data-glass-style="refraction"] .sidebar::before {
-  padding-left: 0 !important;
-}
+/* 播放列表窗口（2026-11-08 由抽屉改为窗口）：
+   原来 .sidebar 是「贴左全高抽屉」，右缘为分界线、左缘不能有亮边，
+   故曾专门覆盖 border-left:none 并抹掉 ::before 的左缘描边。
+   窗口形态下这些规则都不再需要 —— 四周都是圆角描边环，
+   留着 border-left:none 会让窗口左缘缺一段描边。 */
 
 /* 播放控制条：只在上缘显示描边，贴合其「底部面板」的形态。
    它是四个目标中唯一自身没有 position 声明的（responsive.css 只给了
@@ -212,7 +199,7 @@
      也是 (0,2,0) !important，与上面那条同特异性，而它后置加载 → 靠源序胜出。
      这里把展开态抬到 (0,3,0)，模糊才不会被静默压掉。 */
   [data-glass-style="refraction"] .dynamic-island.expanded,
-  [data-glass-style="refraction"] .sidebar,
+  [data-glass-style="refraction"] .dialog__surface.sidebar,
   [data-glass-style="refraction"] .settings-container,
   [data-glass-style="refraction"] .discovery-modal,
   [data-glass-style="refraction"] .poster-modal-content,

@@ -25,6 +25,32 @@
 
 ---
 
+## 🚀 快速开始
+
+**在线使用**：直接访问 GitHub Pages 部署地址即可，无需安装。
+
+**本地运行**：本项目是纯静态站点，**无需构建、无需安装依赖**，任选一种方式：
+
+```bash
+# 方式一：Python（多数系统自带）
+cd Harmonia-MusicPlayer
+python -m http.server 8080
+
+# 方式二：Node.js
+npx serve .
+
+# 方式三：直接用浏览器打开 main.html
+```
+
+然后访问 `http://localhost:8080`。
+
+> ⚠️ **建议通过 HTTP 服务访问**，不要直接双击 `file://` 打开：
+> 浏览器对 `file://` 有更严格的跨域与媒体加载限制，可能导致音频、封面或歌词无法加载。
+>
+> 📌 首次访问需同意用户协议；酷狗相关功能（歌单同步、VIP 音质）需在「设置 → 账户」中登录酷狗账号。
+
+---
+
 ## ✨ 功能特性
 
 ### 🎵 多音源播放
@@ -61,6 +87,13 @@
 - 折叠态显示「正在播放」状态，点击展开搜索面板
 - 集成搜索框、搜索结果、分页、错误提示
 - 支持 Toast 消息推送
+
+### 🧭 底部胶囊菜单栏
+
+- iOS 27 Tab Bar 风格，屏幕底部常驻
+- 每项「图标 + 文字」，选中项自带胶囊高亮并记忆上次停留位置
+- 长按浮起并跟手拖动，松手即吸附到指针所指项
+- 功能项：MV 播放 / 分享卡片 / 迷你播放器 / 重新请求歌词 / 发现音乐 / 设置
 
 ### 📋 播放列表与歌单
 
@@ -122,7 +155,7 @@
 | `↑ / ↓` | 音量 ±5% |
 | `L` | 切换歌词 |
 | `S` | 聚焦搜索 |
-| `M` | 打开/关闭侧栏 |
+| `M` | 打开/关闭播放列表窗口 |
 | `R` | 切换播放模式 |
 | `P` | 分享卡片 |
 | `D` | Mini 播放器 |
@@ -141,53 +174,89 @@
 
 ## 🏗️ 技术架构
 
+本仓库只包含**运行所需的静态资源**，开发用的测试、设计文档、构建工程与演示页面不随仓库分发。
+
 ```
-Harmonia/
-├── main.html              # 主页面（含所有 DOM 结构与模态框）
+Harmonia-MusicPlayer/
+├── index.html             # 入口引导页（智能跳转至 main.html）
+├── main.html              # 主页面（完整 DOM 结构与全部模态框，1400+ 行）
 ├── favicon.ico            # 站点图标
-├── css/
-│   ├── variables.css      # CSS 变量 / 字体定义
-│   ├── base.css           # 全局样式 / 动态岛 / 通用组件
+│
+├── css/                   # 样式（19 个文件）
+│   ├── variables.css      # CSS 变量 / 字体定义 / 液态玻璃参数
+│   ├── base.css           # 全局重置与通用组件
+│   ├── titlebar.css       # 桌面端自定义标题栏
 │   ├── layout.css         # 主布局
-│   ├── sidebar.css        # 侧边栏 / 播放列表
-│   ├── search.css         # 搜索面板样式
-│   ├── player.css         # 播放器控件 / 歌词样式
+│   ├── dialog.css         # 统一模态窗口外壳（遮罩 / 居中面板 / 进出场）
+│   ├── splash.css         # 开屏加载动画
+│   ├── fab-island.css     # 底部胶囊菜单栏
+│   ├── sidebar.css        # 播放列表 / 我的歌单 / 歌单详情
+│   ├── search.css         # 搜索面板与结果列表
+│   ├── player.css         # 播放器控件（封面 / 进度条 / 音量 / 均衡器）
+│   ├── lyrics.css         # 歌词视图与增强动画
 │   ├── settings.css       # 设置面板
-│   ├── lyrics.css         # 歌词增强动画
-│   ├── share.css          # 分享卡片模态框与模板切换器
-│   ├── responsive.css     # 响应式适配
-│   └── fonts/             # 字体资源（Apple PingFang / SF Pro）
-│       ├── PingFangSC-Regular.woff2
-│       ├── PingFangSC-Semibold.woff2
-│       ├── sf-pro-display_regular.woff2
-│       └── sf-pro-display_semibold.woff2
-├── js/
-│   ├── main.js            # 主逻辑 (~12800 行)
-│   │   ├── 灵动岛控制
-│   │   ├── 播放 / 暂停 / 切歌
+│   ├── discovery.css      # 发现音乐（排行榜 / 私人FM / 每日推荐）
+│   ├── share.css          # 分享卡片模态框
+│   ├── comments.css       # 歌曲评论
+│   ├── dynamic-bg.css     # 动态背景
+│   ├── consent.css        # 用户协议 / 隐私政策同意门
+│   ├── responsive.css     # 响应式与移动端适配
+│   ├── liquid-glass-v2.css# 液态玻璃材质（refraction 档）
+│   ├── fonts/             # 字体（PingFang SC / SF Pro，共 4 个 woff2）
+│   └── vendor/
+│       └── amll-core.css  # AMLL 歌词引擎配套样式（与 bundle 同版本）
+│
+├── js/                    # 脚本（17 个文件，零依赖、无打包）
+│   ├── main.js            # 主逻辑（约 17700 行）
+│   │   ├── 灵动岛控制与提示
+│   │   ├── 播放 / 暂停 / 切歌 / 无缝预加载
+│   │   ├── 智能过渡混音（BPM / 调性 / 响度匹配）
 │   │   ├── 搜索 / 分页
-│   │   ├── 歌词解析与渲染 (AMLL + 经典)
-│   │   ├── 歌单 CRUD
-│   │   ├── 酷狗 API / VIP
-│   │   ├── 均衡器 (Web Audio)
-│   │   ├── PiP 画中画
+│   │   ├── 歌词解析（LRC / YRC / QRC / KRC / TTML）与渲染
+│   │   ├── 歌单 CRUD 与歌单会话队列
+│   │   ├── 酷狗 API / 登录 / VIP 领取
+│   │   ├── 均衡器（Web Audio 10 段）
+│   │   ├── PiP 画中画与桌面歌词
 │   │   ├── 分享卡片数据组装与导出（三模板）
-│   │   ├── 设置持久化
-│   │   └── 快捷键 / 初始化
-│   ├── stFlacRepair.js    # FLAC/WAV 无损音源尾部修复（智能过渡）
+│   │   ├── 设置持久化 / 快捷键 / 初始化
+│   │   └── 统一窗口生命周期接入（dialog-manager）
+│   ├── dialog-manager.js  # 模态窗口统一控制器（打开关闭 / 互斥 / 焦点陷阱 / 滚动锁）
+│   ├── fab-island.js      # 底部胶囊菜单栏交互引擎
+│   ├── liquid-glass-v2.js # 液态玻璃折射渲染
+│   ├── dynamic-bg.js      # 动态背景引擎
+│   ├── cover-scale.js     # 封面随播放状态缩放
+│   ├── automix.js         # AutoMix 提前分流
+│   ├── automix-analysis.js# 音频分析（BPM / 调性 / 能量）
+│   ├── automix-worker.js  # 音频分析 Worker
+│   ├── stFlacRepair.js    # FLAC / WAV 尾部修复（智能过渡）
+│   ├── consent.js         # 同意门逻辑
+│   ├── splash.js          # 开屏动画控制器
+│   ├── titlebar.js        # 桌面端标题栏（窗口控制）
 │   ├── lib/
-│   │   ├── pure.js        # 纯函数库
-│   │   └── share-cards.js # 分享卡片绘制库（三模板 + 二维码矩阵）
-│   ├── vendor/            # 本地内置 AMLL bundle（由 tools/amll-build 构建，勿手工改）
-│   └── MODULES.md         # 模块文档（含 AMLL 引擎升级注意事项）
-├── css/
-│   └── vendor/            # 本地内置 AMLL 样式
-├── tools/
-│   └── amll-build/        # AMLL bundle 构建工程（core 0.6.0 / lyric 1.1.0 + esbuild）
-├── demos/                 # 功能演示（liquid-elastic-switch 弹性开关、ttml-lyric-modes 歌词模式、share-card-lab 分享卡方案实验室）
-├── docs/                  # 设计文档与实施计划（docs/superpowers/ 规格）
-├── superpowers/           # 技能 / 工作流目录
-└── tests/                 # 零依赖 node 测试（pure.test.js、amll-lyrics.test.js、share-cards.test.js 等）
+│   │   ├── pure.js        # 纯函数库（可在 Node 中单测）
+│   │   ├── share-cards.js # 分享卡片绘制（三模板 + 二维码矩阵）
+│   │   ├── net-scheduler.js   # 网络请求限流与调度
+│   │   ├── settings-search.js # 设置内搜索（拼音索引）
+│   │   └── github-feed.js # GitHub 动态（开发进度区块）
+│   └── vendor/            # 本地内置 AMLL bundle（勿手工修改）
+│       ├── amll-core.bundle.mjs
+│       ├── amll-lyric.bundle.mjs
+│       ├── amll-bg.bundle.mjs
+│       └── THIRD-PARTY-NOTICES.txt
+│
+├── fonts/                 # 字体备份副本（与 css/fonts/ 内容相同）
+│
+├── agreement.html         # 用户协议
+├── privacy.html           # 隐私政策
+├── tiaokuan.html          # 条款页
+├── Q&A.html               # 常见问题
+├── qrcode_1779913195527.jpg # 交流群二维码
+├── LICENSE                # 项目许可证
+├── LICENSE-AMLL.txt       # AMLL 许可证（AGPL）
+├── THIRD-PARTY-NOTICES.txt# 第三方组件声明
+│
+└── .github/workflows/
+    └── static.yml         # GitHub Pages 自动部署
 ```
 
 ### 技术栈
@@ -197,11 +266,12 @@ Harmonia/
 | **Markup** | HTML5 |
 | **Styles** | CSS3 (Liquid Glass, Flexbox, Grid, Animation, Backdrop Filter) |
 | **Script** | Vanilla JavaScript (ES6+) / 零依赖 |
-| **歌词引擎** | [@applemusic-like-lyrics/core](https://github.com/amll-dev/applemusic-like-lyrics) 0.6.0 + [lyric](https://github.com/amll-dev/applemusic-like-lyrics) 1.1.0（本地内置 bundle，构建见 `tools/amll-build/`） |
-| **音频处理** | Web Audio API (10 段 EQ) |
+| **歌词引擎** | [@applemusic-like-lyrics/core](https://github.com/amll-dev/applemusic-like-lyrics) 0.6.0 + [lyric](https://github.com/amll-dev/applemusic-like-lyrics) 1.1.0（本地内置 bundle，随仓库分发） |
+| **音频处理** | Web Audio API（10 段 EQ / 混音台 / 响度分析） |
 | **桌面扩展** | Picture-in-Picture API / WebSocket |
 | **图标** | [Font Awesome 6.4](https://fontawesome.com/) |
 | **字体** | Apple PingFang / SF Pro |
+| **部署** | GitHub Pages（静态托管，无需构建） |
 
 ---
 

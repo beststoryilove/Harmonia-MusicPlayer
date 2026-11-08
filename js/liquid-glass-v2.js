@@ -46,7 +46,7 @@
   var TARGETS = [
     { sel: '.settings-container',   depth: 40, bezel: 30, blur: 26 },
     { sel: '.discovery-modal',      depth: 40, bezel: 30, blur: 26 },
-    { sel: '.sidebar',              depth: 40, bezel: 30, blur: 26 },
+    { sel: '.dialog__surface.sidebar', depth: 40, bezel: 30, blur: 26 },
     { sel: '.poster-modal-content', depth: 26, bezel: 20, blur: 16 },
     { sel: '.dynamic-island',       depth: 30, bezel: 22, blur: 18 },
     { sel: '.player-controls',      depth: 30, bezel: 22, blur: 18 },
@@ -55,8 +55,18 @@
        transform 入场动画不影响位移图（build() 用 offsetWidth 布局尺寸）。 */
     { sel: '.player-more-tabs',     depth: 30, bezel: 22, blur: 18 },
     { sel: '.player-content-modal', depth: 30, bezel: 22, blur: 18 },
-    { sel: '.lyrics-size-popover',  depth: 30, bezel: 22, blur: 18 }
+    { sel: '.lyrics-size-popover',  depth: 30, bezel: 22, blur: 18 },
+    /* 2026-11-07 FAB 竖向灵动岛：舱体是唯一玻璃面。
+       bezel 必须比灵动岛的 22 小 —— 56px 宽的舱放不下 22px 折射带，会挤占内部 44px 内容区。 */
+    { sel: '.fab-island',       depth: 16, bezel: 10, blur: 12 }
   ];
+
+  /* 选中镜片的折射参数（2026-11-07 新增）。
+     镜片是**动态创建**的元素（js/fab-island.js 在首次按下时才建），
+     不在 TARGETS 里静态查询，改由 I18nFab 侧调用 registerElement 动态注册。
+     bezel 取 8：镜片只有 76×64，bezel 太大（如 22）会吃掉整块镜片、
+     折射带盖住中心，看起来像一圈糊边而不是玻璃。 */
+  var LENS_CFG = { depth: 22, bezel: 8, blur: 10 };
 
   /* 重建位移图的尾随防抖（ms）。灵动岛展开/收起、模态缩放入场都会触发
      连续 resize；防抖后只在尺寸稳定时重建一次。 */
@@ -358,6 +368,44 @@
     });
   }
 
+  /* 动态注册一个元素（2026-11-07 新增，供 FAB 的选中镜片使用）。
+     镜片是首次按下时才创建的，无法靠 TARGETS 静态查询。
+     - 引擎未启用 / 当前环境不支持折射 → 直接返回 false，调用方走 CSS 光学兜底
+     - 重复注册同一元素 → 复用已有注册
+     返回 true 表示折射已接上。 */
+  function registerElement(el) {
+    if (!el) return false;
+    if (el.__lgv2) return true;
+    if (!active || !canRefract()) return false;
+    register(el, LENS_CFG);
+    return !!el.__lgv2;
+  }
+
+  /* 注销一个动态注册的元素（镜片被销毁时调用，避免 filter 泄漏） */
+  function unregisterElement(el) {
+    if (!el || !el.__lgv2) return;
+    for (var i = items.length - 1; i >= 0; i--) {
+      var it = items[i];
+      if (it.el !== el) continue;
+      if (it.timer) { clearTimeout(it.timer); it.timer = 0; }
+      if (it.ro) { it.ro.disconnect(); it.ro = null; }
+      if (it.filter && it.filter.parentNode) it.filter.parentNode.removeChild(it.filter);
+      el.style.removeProperty('backdrop-filter');
+      el.style.removeProperty('-webkit-backdrop-filter');
+      el.__lgv2 = false;
+      items.splice(i, 1);
+    }
+  }
+
+  /* 元素尺寸变化后重建位移图（镜片形变时宽度会变，需要重算）。
+     走已有的尾随防抖，避免每帧重算。 */
+  function refreshElement(el) {
+    if (!el || !el.__lgv2) return;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].el === el) { items[i].schedule(); return; }
+    }
+  }
+
   /* 跨过 768px 断点时重估：从窄屏拉宽需补建折射，拉窄则拆除省开销。
      由 main.js 在切换时与窗口尺寸变化时调用。 */
   function refresh() {
@@ -379,6 +427,11 @@
     disable: disable,
     flush: flush,
     refresh: refresh,
+    /* 动态元素接口（FAB 选中镜片用）：
+       registerElement 在引擎未启用时返回 false，调用方需自行降级到 CSS 光学。 */
+    registerElement: registerElement,
+    unregisterElement: unregisterElement,
+    refreshElement: refreshElement,
     get supported() { return isDesktopChromium; },
     get active() { return active; }
   };

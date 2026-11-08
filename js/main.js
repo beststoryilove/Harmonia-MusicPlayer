@@ -1940,10 +1940,7 @@ function promptKugouRelogin(message) {
 const _msg = message || '请先在设置-账户中登录酷狗账号';
 showError(_msg, 3200);
 try {
-settingsModalOverlay.classList.add('active');
-document.body.classList.add('settings-modal-open');
-document.body.classList.add('settings-panel-open');
-ssSyncOnSettingsOpen();
+openSettingsModal(settingsToggle);
 } catch (_) { }
 const accountTab = document.querySelector('.settings-tab[data-tab="account"]') || document.querySelector('.nav-item[data-tab="account"]');
 if (accountTab) accountTab.click();
@@ -2211,6 +2208,32 @@ let timeDisplayMode = localStorage.getItem(TIME_DISPLAY_MODE_KEY) || 'remaining'
    refraction = 新液态玻璃（SVG 边缘折射 + 新材质，参数固化 160/15/60）。 */
 const LIQUID_GLASS_STYLE_KEY = 'liquidGlassStyle';
 let liquidGlassStyle = localStorage.getItem(LIQUID_GLASS_STYLE_KEY) === 'refraction' ? 'refraction' : 'classic';
+/* 会话返回条渲染到 #playlistSessionSlot（位于 .sidebar-content 之外的常驻槽位）。
+   放在容器外是本次改造的核心：槽位不参与滚动，因此「返回原列表」在任何滚动位置都可见。
+   每次调用都先清空——槽位常驻 DOM，不清空会让「返回原列表」残留在我的收藏/播放历史上方。 */
+function renderSessionBar() {
+const slot = document.getElementById('playlistSessionSlot');
+if (!slot) return;
+if (!activeSession || currentTab !== 'playlist') {
+slot.innerHTML = '';
+return;
+}
+slot.innerHTML = `
+<div class="playlist-session-header">
+<div class="psh-row">
+<span class="psh-title"><i class="fas fa-layer-group"></i> ${escapeHtml(activeSession.name)}</span>
+<span class="psh-count">${activeSession.tracks.length} 首</span>
+</div>
+<button class="psh-close" title="返回原播放列表"><i class="fas fa-reply"></i> 返回原列表</button>
+</div>`;
+const closeBtn = slot.querySelector('.psh-close');
+if (closeBtn) {
+closeBtn.addEventListener('click', (e) => {
+e.stopPropagation();
+closeSessionPlaylist();
+});
+}
+}
 function playPlaylistAsSession(sessionName, sessionTracks, source, startIndex) {
 if (!sessionTracks || sessionTracks.length === 0) return;
 const normSource = (source === 'kugou') ? 'kugou' : 'netease';
@@ -2222,7 +2245,12 @@ currentPlaylistIdx = (startIndex >= 0 && startIndex < normalized.length) ? start
 updatePlaylistOrder();
 const first = normalized[currentPlaylistIdx];
 if (first) playSong(first, false).catch(e => console.error('[playPlaylistAsSession]', e));
-if (currentTab === 'playlist') renderPlaylist();
+/* 起会话后自动切到「播放列表」页签：返回原列表的会话条在那里。
+   旧实现只在已经处于该页签时才重绘，于是从「我的歌单详情」点播放全部后
+   仍停在详情页，用户看不到任何返回入口。
+   注意此处只调 activateSidebarTab，不再额外调 renderPlaylist ——
+   它内部已经重绘，再调一次会连续渲染两次并重建已绑定事件的列表节点。 */
+activateSidebarTab('playlist');
 showDynamicIslandToast(`正在播放：${sessionName}`, 1800);
 }
 function closeSessionPlaylist() {
@@ -4079,26 +4107,173 @@ function expandDynamicIsland() {
 		requestAnimationFrame(() => requestAnimationFrame(() => applyIslandTitleMarquee()));
 	}
 }
-function openSidebar() {
-sidebar.classList.add('active');
-sidebarOverlay.classList.add('active');
-document.body.style.overflow = 'hidden';
-/* 移动端：侧边栏打开时灵动岛降层，避免遮挡关闭按钮 */
-document.body.classList.add('sidebar-open');
-/* 确保侧边栏内容渲染：打开时刷新当前标签页，避免首次打开时播放列表为空 */
+/* ══════════════════════════════════════════════════════════════
+   统一窗口（模态）接线 —— 设置窗口 + 四页签播放列表窗口
+   ══════════════════════════════════════════════════════════════
+   窗口生命周期由 js/dialog-manager.js 承担（打开/关闭、互斥、滚动锁、焦点）。
+   本区段只负责：
+     1) 声明两个窗口的业务记录（遮罩/面板/回调）；
+     2) 提供降级工厂（公共脚本加载失败时仍能开关窗口）；
+     3) 把设置与播放列表的入口收敛成统一函数；
+     4) 判定外部例外（旧弹窗、加入歌单菜单、灵动岛搜索），
+        供全局键盘监听决定 Tab 陷阱与 Esc 该由谁处理。
+
+   ⚠️ 键盘职责边界：控制器**不注册任何 keydown 监听**。
+      Tab / Esc 全部由 main.js 唯一的全局监听调度后转发给它，
+      否则一次按键会被两个监听同时处理（典型症状：按一次 Esc 关两层）。 */
+
+/* dialogFallbackStart */
+/**
+ * 降级适配器工厂：公共脚本（js/dialog-manager.js）加载失败时使用。
+ * 只处理「遮罩 + bodyClass + 业务回调」这一最小集合：
+ * 不做焦点陷阱、不做滚动锁（body.dialog-open 由控制器负责）、
+ * 不写 body.style.overflow。
+ *
+ * 纯记录表工厂：不含任何 DOM 查询，便于在 Node 测试里注入替身。
+ */
+function createDialogFallback(records) {
+const state = { openStack: [] };
+function isOpen(id) { return state.openStack.indexOf(id) > -1; }
+function closeRecord(id, reason) {
+const record = records[id];
+if (!record || !isOpen(id)) return false;
+record.overlay.classList.remove('active');
+record.overlay.setAttribute('aria-hidden', 'true');
+for (const c of record.bodyClass) document.body.classList.remove(c);
+state.openStack.splice(state.openStack.indexOf(id), 1);
+try { record.onClose({ id: id, reason: reason || 'fallback-close' }); } catch (e) { console.error('[dialogFallback]', e); }
+return true;
+}
+function open(id) {
+/* 互斥：同组只留一个窗口（降级路径没有分组概念，两个窗口就是互斥的一组） */
+for (const other of Object.keys(records)) {
+if (other !== id) closeRecord(other, 'exclusive');
+}
+const record = records[id];
+if (!record || isOpen(id)) return false;
+record.overlay.classList.add('active');
+record.overlay.removeAttribute('aria-hidden');
+for (const c of record.bodyClass) document.body.classList.add(c);
+state.openStack.push(id);
+try { record.onOpen({ id: id, reason: 'fallback-open' }); } catch (e) { console.error('[dialogFallback]', e); }
+return true;
+}
+function close(id) { return closeRecord(id, 'programmatic'); }
+function closeTopmost(reason) {
+const id = state.openStack[state.openStack.length - 1];
+return id ? closeRecord(id, reason || 'escape') : false;
+}
+/* 降级路径不劫持 Tab：保持浏览器默认行为 */
+function trapFocus() { return false; }
+return { open: open, close: close, closeTopmost: closeTopmost, isOpen: isOpen, trapFocus: trapFocus };
+}
+/* dialogFallbackEnd */
+
+/** 降级适配器实例；公共脚本可用时保持为空壳（业务入口优先用控制器）。 */
+let dialogFallback = createDialogFallback({});
+
+/** 两个窗口的业务记录：遮罩、面板、bodyClass 与业务回调。 */
+function dialogWindowRecords() {
+return {
+settings: {
+overlay: settingsModalOverlay,
+panel: settingsModalOverlay.querySelector('.settings-container'),
+bodyClass: ['settings-modal-open', 'settings-panel-open'],
+onOpen: () => { ssSyncOnSettingsOpen(); updateTimeDisplayPreview(); },
+onClose: () => stopKugouQrPolling()
+},
+playlist: {
+overlay: sidebarOverlay,
+panel: sidebar,
+bodyClass: ['sidebar-open'],
+onOpen: () => {
+/* 打开时刷新当前页签，避免首次打开时列表为空 */
 if (currentTab === 'myplaylists') {
 renderPlaylists();
 } else {
 currentActivePlaylist = getActivePlaylistArray();
 renderPlaylist();
 }
+},
+onClose: () => closeSidebarItemMenu()
 }
-function closeSidebar() {
-sidebar.classList.remove('active');
-sidebarOverlay.classList.remove('active');
-document.body.style.overflow = '';
-document.body.classList.remove('sidebar-open');
+};
 }
+
+/** 注册两个窗口到公共控制器；控制器缺席时退化为本地适配器。只调用一次。 */
+function initDialogWiring() {
+const manager = window.HarmoniaDialogManager;
+const records = dialogWindowRecords();
+if (manager) {
+manager.register('settings', {
+overlay: records.settings.overlay,
+panel: records.settings.panel,
+initialFocus: () => document.getElementById('settingsTitle'),
+fallbackFocus: () => settingsToggle,
+bodyClass: records.settings.bodyClass,
+canTrapFocus: dialogCanTrapFocus,
+shouldHandleEscape: dialogShouldHandleEscape,
+onOpen: records.settings.onOpen,
+onClose: records.settings.onClose
+});
+manager.register('playlist', {
+overlay: records.playlist.overlay,
+panel: records.playlist.panel,
+initialFocus: () => document.getElementById('playlistTitle'),
+fallbackFocus: () => menuToggle,
+bodyClass: records.playlist.bodyClass,
+canTrapFocus: dialogCanTrapFocus,
+shouldHandleEscape: dialogShouldHandleEscape,
+onOpen: records.playlist.onOpen,
+onClose: records.playlist.onClose
+});
+} else {
+dialogFallback = createDialogFallback(records);
+}
+}
+
+/** 当前生效的窗口 API：优先公共控制器，其次降级适配器。 */
+function dialogApi() { return window.HarmoniaDialogManager || dialogFallback; }
+
+/** 是否处于「已回退的 Legacy 歌词引擎」之外的旧弹窗 / 加入歌单菜单打开状态。 */
+function dialogLegacyOrMenuOpen() {
+return !!document.querySelector(LEGACY_ACTIVE_SELECTOR) ||
+!!(document.getElementById('sidebarItemMenu') && document.getElementById('sidebarItemMenu').classList.contains('show'));
+}
+
+/** Esc 是否应由公共窗口控制器处理（旧弹窗/二级菜单优先）。 */
+function dialogShouldHandleEscape() {
+return !dialogLegacyOrMenuOpen();
+}
+
+/** 是否应由窗口做焦点陷阱（灵动岛搜索框与旧弹窗打开时让位）。 */
+function dialogCanTrapFocus() {
+const active = document.activeElement;
+const islandSearchOpen = settingsModalOverlay.classList.contains('active') &&
+dynamicIsland.classList.contains('expanded') && dynamicIsland.contains(active);
+return !islandSearchOpen && !dialogLegacyOrMenuOpen();
+}
+
+/* 旧弹窗（未纳入公共窗口框架）打开时的选择器：它们用 .active 表示打开 */
+const LEGACY_ACTIVE_SELECTOR = [
+'#posterModalOverlay.active', '#mvModalOverlay.active',
+'#lyricsRerequestModalOverlay.active', '#discoveryOverlay.active',
+'#playerMoreOverlay.active', '#playerContentOverlay.active'
+].join(',');
+
+function openSidebar(trigger) {
+return dialogApi().open('playlist', trigger || menuToggle);
+}
+function closeSidebar(reason) {
+return dialogApi().close('playlist', reason || 'programmatic');
+}
+function openSettingsModal(trigger) {
+return dialogApi().open('settings', trigger || settingsToggle);
+}
+function closeSettingsModal(reason) {
+return dialogApi().close('settings', reason || 'programmatic');
+}
+
 function initPlaylist() {
 currentActivePlaylist = getActivePlaylistArray();
 renderPlaylist();
@@ -4252,6 +4427,9 @@ filterRow.style.display = show ? '' : 'none';
 function renderPlaylist() {
 ensurePlaylistItemsDelegation();
 updateSidebarIndexCache();
+/* 会话返回条不在这里渲染：它已移到 #playlistSessionSlot（滚动容器之外），
+   由 renderSessionBar() 负责。此处只重绘列表。 */
+renderSessionBar();
 playlistItems.innerHTML = '';
 _cachedSidebarFill = null;
 let items = getActivePlaylistArray().slice(); /* 副本排序：旧实现原地 sort 会永久改写底层队列顺序 */
@@ -4305,22 +4483,8 @@ return;
 }
 const fragment = document.createDocumentFragment();
 const isPlaylistTab = currentTab === 'playlist';
-if (activeSession && isPlaylistTab) {
-const header = document.createElement('div');
-header.className = 'playlist-session-header';
-header.innerHTML = `
-<div class="psh-row">
-<span class="psh-title"><i class="fas fa-layer-group"></i> ${escapeHtml(activeSession.name)}</span>
-<span class="psh-count">${activeSession.tracks.length} 首</span>
-</div>
-<button class="psh-close" title="返回原播放列表"><i class="fas fa-reply"></i> 返回原列表</button>
-`;
-header.querySelector('.psh-close').addEventListener('click', (e) => {
-e.stopPropagation();
-closeSessionPlaylist();
-});
-fragment.appendChild(header);
-}
+/* 会话返回条不在这里渲染：它已移到 #playlistSessionSlot（滚动容器之外），
+   由 renderSessionBar() 负责。此处只重绘列表。 */
 if (isPlaylistTab && isPlaylistDeleteMode) {
 const selectAllRow = document.createElement('div');
 selectAllRow.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 12px 8px;margin-bottom:2px;';
@@ -4881,6 +5045,9 @@ if (!pl) return;
 activePlaylistId = id;
 sidebarContent.classList.remove('playlists-mode');
 sidebarContent.classList.add('playlist-detail-mode');
+/* 从已滚动的「我的歌单」网格进入详情时，.sidebar-content 的 scrollTop 会被原样带过去，
+   实测 500 → 详情头部 top = −285px，一进去就已滚出视野。显式归零。 */
+sidebarContent.scrollTop = 0;
 renderPlaylistDetail();
 }
 function renderPlaylistDetail() {
@@ -4895,14 +5062,9 @@ if (nameEl) nameEl.textContent = pl.name;
 if (nameEl) nameEl.title = pl.description ? pl.name + ' — ' + pl.description : pl.name;
 if (countEl) countEl.textContent = pl.tracks.length === 0 ? '暂无歌曲' : pl.tracks.length + ' 首';
 const playAllBtn = document.getElementById('playPlaylistBtn');
-const deleteBtn = document.getElementById('deletePlaylistBtn');
 if (playAllBtn) {
 playAllBtn.style.display = '';
 playAllBtn.innerHTML = '<i class="fas fa-play"></i> 播放全部';
-}
-if (deleteBtn) {
-deleteBtn.style.display = '';
-deleteBtn.title = isKugou ? '从列表移除（不删除酷狗歌单）' : '删除歌单';
 }
 if (pl.tracks.length === 0) {
 list.innerHTML = '';
@@ -5109,18 +5271,6 @@ showError('歌单为空', 1500);
 return;
 }
 playPlaylistAsSession(pl.name, pl.tracks, pl.source || 'netease', 0);
-});
-document.getElementById('deletePlaylistBtn').addEventListener('click', () => {
-const pl = playlists[activePlaylistId];
-if (!pl) return;
-if (confirm(`确定删除歌单「${pl.name}」吗？此操作不可撤销。`)) {
-deletePlaylist(pl.id);
-activePlaylistId = null;
-sidebarContent.classList.remove('playlist-detail-mode');
-sidebarContent.classList.add('playlists-mode');
-renderPlaylists();
-showError('歌单已删除', 1500);
-}
 });
 function batchRemoveSelectedSongs() {
 if (currentTab !== 'playlist' || playlistSelected.size === 0) return;
@@ -9049,20 +9199,13 @@ toggleDynamicIsland();
 desktopLyricsBtn.addEventListener('click', () => {
 connectDesktopLyrics();
 });
-function closeSettingsModal() {
-settingsModalOverlay.classList.remove('active');
-document.body.classList.remove('settings-modal-open');
-document.body.classList.remove('settings-panel-open');
-stopKugouQrPolling();
+function closeSettingsModal(reason) {
+return dialogApi().close('settings', reason || 'programmatic');
 }
 settingsToggle.addEventListener('click', () => {
-settingsModalOverlay.classList.add('active');
-document.body.classList.add('settings-modal-open');
-document.body.classList.add('settings-panel-open');
-ssSyncOnSettingsOpen();
-updateTimeDisplayPreview();
+openSettingsModal(settingsToggle);
 });
-settingsModalClose.addEventListener('click', closeSettingsModal);
+settingsModalClose.addEventListener('click', () => closeSettingsModal('button'));
 const legalToggleBtn = document.getElementById('legalToggleBtn');
 const legalFullText = document.getElementById('legalFullText');
 if (legalToggleBtn && legalFullText) {
@@ -9074,11 +9217,8 @@ if (legalToggleBtn && legalFullText) {
 			: '<i class="fas fa-scale-balanced"></i> 查看完整法律声明';
 	});
 }
-settingsModalOverlay.addEventListener('click', (e) => {
-if (e.target === settingsModalOverlay) {
-closeSettingsModal();
-}
-});
+/* 遮罩点击关闭由公共窗口控制器统一处理（它只在 event.target === 遮罩时才关），
+此处不再重复绑定，避免一次点击触发两次关闭回调。 */
 saveSettingsBtn.addEventListener('click', saveAllSettings);
 if (eqEnabledToggle) {
 eqEnabledToggle.addEventListener('change', async (e) => {
@@ -9502,14 +9642,20 @@ volumeSlider.addEventListener('input', (e) => {
   if (fill) fill.style.width = (vol * 100) + '%';
 });
 menuToggle.addEventListener('click', openSidebar);
-sidebarClose.addEventListener('click', closeSidebar);
-sidebarOverlay.addEventListener('click', closeSidebar);
+sidebarClose.addEventListener('click', () => closeSidebar('button'));
+/* 遮罩点击关闭由公共窗口控制器统一处理（它只在 event.target === 遮罩时才关），
+   此处不再重复绑定，避免一次点击触发两次关闭回调。 */
 const sidebarContent = document.querySelector('.sidebar-content');
-sidebarTabs.forEach(tab => {
-tab.addEventListener('click', () => {
-sidebarTabs.forEach(t => t.classList.remove('active'));
-tab.classList.add('active');
-currentTab = tab.dataset.tab;
+/* 页签切换的统一入口。
+   抽出来是因为「播放歌单后自动切到播放列表」需要复用同一套切换语义
+   （含排序/筛选按钮显隐、搜索与排序重置、首次进我的歌单时触发酷狗同步）。
+   若在 playPlaylistAsSession 里另写一半，两处会各自漂移。
+   本函数定义在 const sidebarContent 之后，不依赖变量提升顺序。 */
+function activateSidebarTab(tabKey) {
+const key = tabKey || 'playlist';
+const tabs = document.querySelectorAll('.sidebar-tab');
+tabs.forEach(t => t.classList.toggle('active', t.dataset.tab === key));
+currentTab = key;
 closeSidebarItemMenu();
 sidebarContent.classList.remove('playlists-mode', 'playlist-detail-mode');
 /* 排序/筛选按钮：仅在歌曲列表视图显示（我的歌单视图隐藏，保留搜索框） */
@@ -9544,7 +9690,12 @@ updatePlaylistOrder();
 }
 renderPlaylist();
 }
-});
+/* 切页签不一定经过 renderPlaylist（例如切到我的歌单只调 renderPlaylists），
+   但槽位必须同步刷新，否则「返回原列表」会残留到别的页签。 */
+renderSessionBar();
+}
+sidebarTabs.forEach(tab => {
+tab.addEventListener('click', () => activateSidebarTab(tab.dataset.tab));
 });
 clearPlaylist.addEventListener('click', clearCurrentTabItems);
 /* ---- 播放模式：点击即切换（非循环） ---- */
@@ -11189,6 +11340,8 @@ syncLyricsPanel({ immediate: true });
 requestAnimationFrame(() => document.body.classList.remove('player-center-no-transition'));
 }
 LYRICS_OFFSET = calculateLyricsOffset();
+/* 注册设置窗口与播放列表窗口到公共窗口控制器（只调用一次） */
+initDialogWiring();
 initSidebarControls();
 initDragAndDrop();
 /* 软键盘感知布局：注册时机必须在 body 与 CSS 变量就绪之后（此处即在 init() 尾部）。
@@ -12749,11 +12902,7 @@ function triggerKugouReLogin() {
 	kugouToken = '';
 	kugouUserId = '';
 	showError('酷狗凭证已失效/退出，请重新登录', 4000);
-settingsModalOverlay.classList.add('active');
-document.body.classList.add('settings-modal-open');
-document.body.classList.add('settings-panel-open');
-ssSyncOnSettingsOpen();
-updateTimeDisplayPreview();
+openSettingsModal(settingsToggle);
 const accountTab = document.querySelector('.settings-tab[data-tab="account"]') || document.querySelector('.nav-item[data-tab="account"]');
 if (accountTab) accountTab.click();
 updateKugouAccountUI();
@@ -16245,31 +16394,58 @@ const SHORTCUTS = [
 { key: 'ArrowDown', desc: '音量 -5%', action() { if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '')) return; const v = Math.max(0, parseFloat(volumeSlider.value || 0.7) - 0.05); volumeSlider.value = v; applyMasterVolume(v); stSetBLevel(Math.min(v, audioPlayerB.volume || 0)); const fill = document.getElementById('volumeFill'); if (fill) fill.style.width = (v * 100) + '%'; } },
 { key: 'l', desc: '切换歌词', action() { if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '')) return; toggleLyrics(); } },
 { key: 's', desc: '聚焦搜索', action() { if (isDynamicIslandExpanded && searchInput) { searchInput.focus(); searchInput.select(); } else if (!isDynamicIslandExpanded) { toggleDynamicIsland(); setTimeout(() => { if (searchInput) { searchInput.focus(); searchInput.select(); } }, 450); } } },
-{ key: 'm', desc: '侧栏', action() { if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '')) return; sidebar.classList.contains('active') ? closeSidebar() : openSidebar(); } },
+{ key: 'm', desc: '播放列表', action() { if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '')) return; dialogApi().isOpen('playlist') ? closeSidebar('shortcut') : openSidebar(menuToggle); } },
 { key: 'r', desc: '播放模式', action() { if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '')) return; cyclePlayMode(); } },
 { key: 'p', desc: '分享卡片', action() { if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '')) return; openPosterModal(); } },
 { key: 'd', desc: '迷你播放器', action() { if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '')) return; if (pipWindow && !pipWindow.closed) { closePipPlayer(); } else { openPipPlayer(); } } },
-{ key: 'Escape', desc: '关闭弹窗', action() { if (posterModalOverlay?.classList.contains('active')) closePosterModal(); if (settingsModalOverlay?.classList.contains('active')) { closeSettingsModal(); } if (mvModalOverlay?.classList.contains('active')) closeMvModal(); if (lyricsRerequestModalOverlay?.classList.contains('active')) closeLyricsRerequestDialog(); var _pmo=document.getElementById('playerMoreOverlay'); var _pco=document.getElementById('playerContentOverlay'); if(_pco&&_pco.classList.contains('active')){backToTabs();return;} if(_pmo&&_pmo.classList.contains('active')){closePlayerTabs();document.body.classList.remove('settings-modal-open');return;} if (isDynamicIslandExpanded) toggleDynamicIsland(); } },
 { key: '/', desc: '快捷键列表', action() { showShortcutsHelp(); } },
 ];
 function showShortcutsHelp() {
-if (!settingsModalOverlay.classList.contains('active')) {
-settingsModalOverlay.classList.add('active');
-document.body.classList.add('settings-modal-open');
-document.body.classList.add('settings-panel-open');
-ssSyncOnSettingsOpen();
-updateTimeDisplayPreview();
+if (!dialogApi().isOpen('settings')) {
+openSettingsModal(settingsToggle);
 }
 const shortcutsTab = document.querySelector('.nav-item[data-tab="shortcuts"]');
 if (shortcutsTab) shortcutsTab.click();
 }
+/* 唯一全局键盘监听：Tab / Esc 由这里统一调度。
+   - Tab：窗口打开时交给窗口控制器做焦点陷阱；否则维持旧行为（切换灵动岛）。
+   - Esc：优先关最上层的已注册窗口；旧弹窗与灵动岛沿用原逻辑。
+   ⚠️ 控制器自身不监听 keydown —— 若两边都监听，一次按键会被处理两次
+      （典型症状：按一次 Esc 关了两层）。 */
 document.addEventListener('keydown', function(e) {
-if (e.key === 'Tab') {
-	e.preventDefault();
-	toggleDynamicIsland();
-	return;
+if (e.defaultPrevented) return;
+const manager = window.HarmoniaDialogManager;
+const dialogActive = manager
+? (manager.isOpen('settings') || manager.isOpen('playlist'))
+: (dialogFallback.isOpen('settings') || dialogFallback.isOpen('playlist'));
+if (e.key === 'Tab' && dialogActive) {
+if (manager && manager.trapFocus(e)) return;
+/* 降级路径不劫持 Tab：保持浏览器默认行为 */
+return;
 }
-if (e.key === 'Escape') { const sc = SHORTCUTS.find(s => s.key === 'Escape'); if (sc) sc.action(); return; }
+if (e.key === 'Escape' && dialogActive && dialogShouldHandleEscape()) {
+const closed = manager
+? manager.closeTopmost('escape')
+: dialogFallback.closeTopmost('escape');
+if (closed) { e.preventDefault(); return; }
+}
+if (e.key === 'Tab') {
+e.preventDefault();
+toggleDynamicIsland();
+return;
+}
+if (e.key === 'Escape') {
+/* 旧弹窗与灵动岛：沿用原 Escape 行为 */
+if (posterModalOverlay?.classList.contains('active')) closePosterModal();
+if (mvModalOverlay?.classList.contains('active')) closeMvModal();
+if (lyricsRerequestModalOverlay?.classList.contains('active')) closeLyricsRerequestDialog();
+const _pmo = document.getElementById('playerMoreOverlay');
+const _pco = document.getElementById('playerContentOverlay');
+if (_pco && _pco.classList.contains('active')) { backToTabs(); return; }
+if (_pmo && _pmo.classList.contains('active')) { closePlayerTabs(); document.body.classList.remove('settings-modal-open'); return; }
+if (isDynamicIslandExpanded) toggleDynamicIsland();
+return;
+}
 if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
 let key = e.key;
 if (key === '?') key = '/';
@@ -16982,73 +17158,85 @@ function openKugouComments() {
 
 /* ==================== 酷狗「歌曲评论」结束 ==================== */
 
+/* ==================== FAB 竖向灵动岛 ====================
+   玻璃舱的展开/收起/拖拽/吸附全部由 js/fab-island.js 负责（平台无关，双源逐字节一致）。
+   这里只负责「动作分发」：把 data-action 映射到对应的真实按钮点击。
+   移动端隐藏的 pip 格、MV 开关关闭的 mv 格由 fab-island.js 的可见性过滤排除。 */
 (function initFabMenu() {
 const menu = document.getElementById('fabMenu');
 const main = document.getElementById('fabMain');
-const items = document.querySelectorAll('.fab-item');
 if (!menu || !main) return;
-main.addEventListener('click', (e) => {
-e.stopPropagation();
-menu.classList.toggle('expanded');
-});
-/* 键盘可达：Enter/Space 触发 */
-main.addEventListener('keydown', (e) => {
-if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); main.click(); }
-});
-document.addEventListener('click', (e) => {
-if (!menu.contains(e.target)) {
-menu.classList.remove('expanded');
+
+function activateAction(action) {
+  switch (action) {
+  case 'mv':
+    document.getElementById('mvButton').click();
+    break;
+  case 'share':
+    document.getElementById('shareBtn').click();
+    break;
+  case 'pip':
+    document.getElementById('pipBtn').click();
+    break;
+  case 'lyrics-rerequest':
+    document.getElementById('lyricsRerequestBtn').click();
+    break;
+  case 'lyrics-toggle':
+    document.getElementById('lyricsToggleBtn').click();
+    break;
+  case 'settings':
+    document.getElementById('settingsToggle').click();
+    break;
+  case 'discover':
+    document.getElementById('discoveryBtn').click();
+    break;
+  }
 }
-});
-items.forEach(item => {
-item.addEventListener('click', (e) => {
-e.stopPropagation();
-const action = item.dataset.action;
-switch (action) {
-case 'mv':
-document.getElementById('mvButton').click();
-break;
-case 'share':
-document.getElementById('shareBtn').click();
-break;
-case 'pip':
-document.getElementById('pipBtn').click();
-break;
-case 'lyrics-rerequest':
-document.getElementById('lyricsRerequestBtn').click();
-break;
-case 'lyrics-toggle':
-document.getElementById('lyricsToggleBtn').click();
-break;
-case 'settings':
-document.getElementById('settingsToggle').click();
-break;
-case 'discover':
-document.getElementById('discoveryBtn').click();
-break;
+
+/* 玻璃舱手势引擎（js/fab-island.js）。若脚本缺失则降级为「点开即用」的旧式展开。 */
+if (window.HarmoniaFabIsland && typeof window.HarmoniaFabIsland.init === 'function') {
+  window.HarmoniaFabIsland.init({
+    onActivate: function (action) { activateAction(action); }
+  });
+} else {
+  main.addEventListener('click', function (e) {
+    e.stopPropagation();
+    menu.classList.toggle('expanded');
+  });
+  main.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); main.click(); }
+  });
+  document.addEventListener('click', function (e) {
+    if (!menu.contains(e.target)) menu.classList.remove('expanded');
+  });
+  menu.querySelectorAll('.fab-item').forEach(function (item) {
+    item.addEventListener('click', function (e) {
+      e.stopPropagation();
+      activateAction(item.getAttribute('data-action'));
+      menu.classList.remove('expanded');
+    });
+    item.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); item.click(); }
+    });
+  });
 }
-menu.classList.remove('expanded');
-});
-/* 键盘可达：Enter/Space 触发 */
-item.addEventListener('keydown', (e) => {
-if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); item.click(); }
-});
-});
+
+/* PiP 激活态染色（沿用改造前逻辑：pip 按钮带 pip-active 类时给 FAB 格上色） */
 const pipItem = document.querySelector('.fab-item[data-action="pip"]');
 if (pipItem) {
-const syncPipState = () => {
-if (pipBtn && pipBtn.classList && pipBtn.classList.contains('pip-active')) {
-pipItem.style.background = 'var(--primary-gradient) !important';
-pipItem.style.color = '#fff';
-pipItem.style.borderColor = 'rgba(255,45,85,0.4)';
-} else {
-pipItem.style.background = '';
-pipItem.style.color = '';
-pipItem.style.borderColor = '';
-}
-};
-syncPipState();
-if (pipBtn) new MutationObserver(syncPipState).observe(pipBtn, {attributes:true,attributeFilter:['class']});
+  const syncPipState = () => {
+    if (pipBtn && pipBtn.classList && pipBtn.classList.contains('pip-active')) {
+      pipItem.style.background = 'var(--primary-gradient) !important';
+      pipItem.style.color = '#fff';
+      pipItem.style.borderColor = 'rgba(255,45,85,0.4)';
+    } else {
+      pipItem.style.background = '';
+      pipItem.style.color = '';
+      pipItem.style.borderColor = '';
+    }
+  };
+  syncPipState();
+  if (pipBtn) new MutationObserver(syncPipState).observe(pipBtn, {attributes:true,attributeFilter:['class']});
 }
 })();
 audioPlayer.addEventListener('timeupdate', () => {

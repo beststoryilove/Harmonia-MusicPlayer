@@ -1,0 +1,505 @@
+/* ================================================================
+   Harmonia · 底部菜单栏（iOS 27 Tab Bar 风格）
+   ================================================================
+   把右上角 FAB 重做为**屏幕底部常驻的横向玻璃胶囊菜单栏**，
+   视觉与交互对齐 iOS 26/27 的 Liquid Glass Tab Bar。
+
+   三条硬约束（改动前必读）：
+   1) 舱体是**唯一**的 backdrop-filter 承载者。栏内的图标格一律用无滤镜画法，
+      绝不再叠加 backdrop-filter。原因：嵌套 backdrop-filter 会让内层采样
+      「已包含外层效果」的画面 = 二次模糊 + 二次变形，边缘出鬼影，
+      且移动端每帧多一次全屏采样。
+   2) 本文件必须排在 css/base.css **之后**。.liquid-glass 带
+      border-radius: var(--border-radius-liquid) !important（=32px），
+      栏体要 35px。同特异性 + 同为 !important → 只能靠源码顺序取胜。
+   3) 本文件的位置规则必须压过 player.css 的
+      `.fab-menu,#fabMenu{position:fixed !important;top:12px !important;right:12px !important}`
+      与 titlebar.css 的 `html body.harmonia-titlebar #fabMenu{top:…!important;right:…!important}`。
+      两者都带 !important，因此这里也用 !important，并且靠**源码顺序**（本文件在其后）。
+
+   ─────────────────────────────────────────────────────────────
+   2026-11-07 第四次重做：竖向舱体 → 横向底部菜单栏（用户确认）
+   ─────────────────────────────────────────────────────────────
+   用户确认的四项：
+     · 形态：屏幕底部常驻的横向悬浮胶囊（最像 iOS Tab Bar）
+     · 每项：图标在上、文字标签在下
+     · 去掉「淡淡的 ×」与 ⋮ 触发器（常驻栏没有展开/收起动作）
+     · 选中胶囊常驻在「上次打开的那项」上
+
+   ── 关键：iOS 26/27 选中态的材质规则（实测依据） ──
+   · 静止态选中指示器**不是玻璃**：它只是一层深色 tint，
+     无折射带、无镀边、无彩色边缘。给静止指示器加任何光学，
+     都会让栏体被压出一圈亮环 —— 那圈亮环正是「仿制品」的破绽。
+   · 只有按下时才变成「镜片」：比栏体上下各溢出约 4px、横向加宽、跟手移动。
+   · iOS 27 的暗色玻璃**更亮**，因此选中胶囊**比栏体更深**（半透明黑），
+     这与 iOS 26 的方向相反 —— 不要改回「更亮」。
+   ================================================================ */
+
+/* ---------- 栏体：底部居中横向胶囊 ---------- */
+html body #fabMenu.fab-island {
+  position: fixed !important;
+  left: 50% !important;
+  right: auto !important;
+  top: auto !important;
+  bottom: 18px !important;
+  transform: translateX(-50%) !important;
+
+  width: auto !important;
+  height: 70px !important;
+  max-width: calc(100vw - 24px) !important;
+
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0 8px !important;
+  border-radius: 35px !important;
+
+  /* 必须可见：按下时的「镜片」比栏体上下各溢出 4px。
+     高光层 ::before 另用 border-radius:inherit 自圆角，不依赖裁切。 */
+  overflow: visible !important;
+  /* ⚠️ 栏体**不缩放**（用户明确要求「不要让底部的胶囊缩放」）。
+     iOS 的 Tab Bar 在按下时确实会整体放大 1.05，但那会让底部胶囊
+     忽大忽小、边缘贴着屏幕的观感不稳；这里改为只提亮不缩放，
+     按下反馈由 .fab-pressing 的 brightness 承担。
+     transform 恒为 translateX(-50%)（仅用于水平居中），不参与过渡 ——
+     若对 transform 做过渡，聚焦/失焦时会有位移抖动。 */
+  transform: translateX(-50%) !important;
+  transition: filter 0.18s ease, box-shadow 0.18s ease !important;
+}
+/* 按下反馈：只提亮，**不变形** */
+html body #fabMenu.fab-island.fab-pressing {
+  filter: brightness(1.12);
+}
+
+/* .liquid-glass::before 是 inset:0 的矩形高光层。栏体 overflow:visible 后
+   它不再被圆角裁切，必须自己继承圆角，否则四角会露出直角。 */
+html body #fabMenu.fab-island::before {
+  border-radius: inherit !important;
+}
+
+/* ---------- 旧结构退役 ----------
+   ⋮ 触发器与 × 首格在常驻栏里没有职责：展开/收起的动作不存在了。
+   DOM 保留（main.html 零改动），仅隐藏。 */
+html body #fabMenu.fab-island .fab-main,
+html body #fabMenu.fab-island .fab-handle {
+  display: none !important;
+}
+
+/* ---------- 视口 / 轨道：改为横向排布 ---------- */
+html body #fabMenu.fab-island .fab-viewport {
+  width: auto !important;
+  height: 70px !important;
+  display: flex !important;
+  align-items: center !important;
+  overflow: visible !important;
+}
+html body #fabMenu.fab-island .fab-track {
+  position: relative !important;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 2px !important;
+  padding: 0 !important;
+  transform: none !important;
+}
+
+/* ---------- 图标格：图标在上、标签在下 ---------- */
+html body #fabMenu.fab-island .fab-item {
+  position: relative !important;
+  z-index: 2 !important;                   /* 盖在镜片(z-index:1)之上 */
+  flex: 0 0 auto !important;
+  width: 68px !important;
+  height: 56px !important;
+  /* ⚠️ display 刻意**不写 !important**：
+     main.js 的 applyMvFeatureVisibility() 用**内联** style.display='none'
+     隐藏 MV 格（以及移动端 responsive.css 用 !important 隐藏 pip 格）。
+     内联样式能被带 !important 的样式表规则压过 —— 早期版本写了
+     display:flex !important，导致「MV 功能没开，图标却照样显示」。
+     这里只给一个非 important 的默认值：内联 display:none 会正常生效，
+     而 responsive.css 的 display:none !important（pip）同样能压倒它。 */
+  display: flex;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 4px !important;
+  border-radius: 28px !important;
+  /* 无圆底 / 无边框：只有选中项才有胶囊（见 .fab-selected） */
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  opacity: 1 !important;                   /* 常驻可见，不再依赖 .expanded 淡入 */
+  color: rgba(255, 255, 255, 0.72) !important;
+  font-size: 0 !important;                 /* 标签字号由 .fab-label 承担 */
+  cursor: pointer !important;
+  -webkit-tap-highlight-color: transparent !important;
+  transition: background-color 0.2s ease, color 0.2s ease, transform 0.16s ease !important;
+}
+html body #fabMenu.fab-island .fab-item > i {
+  /* 图标保持 main.html 原来的 Font Awesome <i>：
+     它的字号由本规则控制（原来给 .fab-item 的 20px 在这里失效，
+     因为 fab-item 的 font-size 被压成 0 用于承载标签字号）。 */
+  font-size: 20px !important;
+  line-height: 1 !important;
+  display: block !important;
+  pointer-events: none !important;
+  transition: color 0.2s ease !important;
+}
+
+/* 文字标签（由 JS 依据 data-action 生成短标签，main.html 零改动） */
+html body #fabMenu.fab-island .fab-item .fab-label {
+  font-size: 10px !important;
+  line-height: 1 !important;
+  letter-spacing: 0.2px !important;
+  color: inherit !important;
+  white-space: nowrap !important;
+  pointer-events: none !important;
+}
+
+/* 悬停：轻微提亮（不改变尺寸，避免抖动） */
+html body #fabMenu.fab-island .fab-item:hover {
+  color: rgba(255, 255, 255, 0.95) !important;
+}
+
+/* ---------- 选中胶囊（常驻在「上次打开的那项」） ----------
+   静止态**只是一层深色 tint**：无折射、无镀边、无彩色边缘。
+   半透明黑是因为 iOS 27 暗色下玻璃更亮 ⇒ 选中项相对更深。 */
+html body #fabMenu.fab-island .fab-item.fab-selected {
+  background-color: rgba(0, 0, 0, 0.42) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+  color: #fff !important;
+}
+
+/* ---------- 拖动预览（指针当前悬停的那一项） ----------
+   拖动时用图标/文字提亮表示「松手会选它」，但**不提前给胶囊**：
+   胶囊始终跟着镜片走，避免出现两个高亮。 */
+html body #fabMenu.fab-island .fab-item.fab-preview {
+  color: #fff !important;
+}
+
+/* ---------- 播放列表按钮（三横线）：塞进胶囊内部 ----------
+   原本是左上角的独立玻璃圆钮（player.css 的 .menu-toggle{position:fixed;
+   top:20px;left:20px;width:52px;height:52px;border-radius:50%}），
+   现在作为**栏内第 1 项**参与横向排布（用户要求「塞进胶囊里」）。
+
+   实现方式：**运行时移动 DOM**（见 js/fab-island.js 的 adoptPlaylistToggle）。
+   #menuToggle 原本是 #fabMenu 的兄弟节点；init 时用 appendChild 把它
+   移进 #fabTrack 的最前面，于是它成为栏内第一个子元素。
+
+   为什么用运行时移动而不是改 main.html：
+   - main.html 处于「部分暂存」状态（有其它工作线的未提交改动），不能碰；
+   - 移动 DOM 后 main.js 里 `menuToggle.addEventListener('click', openSidebar)`
+     的监听**依然有效**（监听器绑在元素上，不随位置失效）—— main.js 零改动。
+
+   为什么可以放心移进 #fabTrack：
+   手势引擎里凡是基于 .fab-item 的选择器（visibleItems / itemAt 等）
+   都只匹配带 .fab-item 类的元素，而播放列表按钮是 .menu-toggle，
+   **不会**被当作可拖拽的功能项，也就不会被误激活。
+   ================================================================ */
+
+/* 栏内样式：与 .fab-item 同一套排版（图标在上、标签在下，无圆底无边框），
+   但只占更窄的宽度 —— 它是「导航」而非「功能」，与右侧功能项拉开层次。 */
+html body #fabMenu.fab-island .menu-toggle {
+  /* 覆盖 player.css 的左上角 fixed 定位：变成栏内的流内项 */
+  position: relative !important;
+  top: auto !important;
+  left: auto !important;
+  right: auto !important;
+  bottom: auto !important;
+  transform: none !important;
+
+  /* 与 .fab-item 完全同宽同高：
+     早期这里是 60px（「导航项比功能项窄」的旧设计），但栏内加入文字标签后，
+     60px 装不下「播放列表」四个字 + 图标，标签会被压缩、图标与文字间距也更紧，
+     视觉上明显比右侧五项「小一号」（用户 2026-11-08 反馈「字体大小和图标大小
+     和别的都不一样，很别扭」）。统一为 68px 后，六项在同一栅格上。 */
+  width: 68px !important;
+  height: 56px !important;
+  flex: 0 0 auto !important;
+  border-radius: 28px !important;
+
+  /* 无圆底 / 无边框 —— 与栏内图标格一致，图标直接落在玻璃舱上 */
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  /* ⚠️ 必须显式关掉 backdrop-filter！
+     player.css 的 .menu-toggle 带
+       backdrop-filter: var(--liquid-blur) var(--liquid-saturate) !important
+     （原来的独立玻璃圆钮需要它）。按钮移进栏内后若还留着，就是
+     **在栏体的滤镜之上再叠一层 blur** —— 违反「栏体是唯一滤镜承载者」的
+     硬约束，视觉结果就是按钮区域比周围栏体**明显更深**。
+     实测：不关时该区域 RGB≈73、栏体空白 RGB≈22（差 51 灰阶）；
+     关掉后回落到 ≈22，与栏体一致。
+     （排查过程：先怀疑 background/伪元素/选中胶囊/合成层，全都不是；
+       最后逐项试 backdrop-filter:none 才定位到 —— 因为它不在我先前查的
+       background/border/box-shadow 三个属性里。） */
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  /* 与 .fab-item 的 gap 一致（曾为 3px，比右侧五项的 4px 更挤） */
+  gap: 4px !important;
+
+  /* 与 .fab-item 的文字色一致：0.86 比功能项的 0.72 更亮，
+     并排时「播放列表」会显得偏高亮/偏大（用户反馈「很别扭」的直接来源之一）。 */
+  color: rgba(255, 255, 255, 0.72) !important;
+  cursor: pointer !important;
+  -webkit-tap-highlight-color: transparent !important;
+  z-index: 2 !important;                    /* 与 .fab-item 同层，压在镜片(z-index:1)之上 */
+  transition: background-color 0.18s ease, color 0.18s ease !important;
+}
+html body #fabMenu.fab-island .menu-toggle:hover {
+  transform: none !important;               /* 覆盖 player.css 的 hover 上移，避免栏内抖动 */
+  color: #fff !important;
+}
+html body #fabMenu.fab-island .menu-toggle:active {
+  filter: brightness(1.12);
+}
+
+/* 与右侧功能项之间的细分隔线：播放列表属于「导航」，其余属于「功能」，
+   加一条极淡的竖线让两组在视觉上分开（不是装饰，是层次信号）。 */
+html body #fabMenu.fab-island .menu-toggle::after {
+  content: '';
+  position: absolute;
+  right: -1px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1px;
+  height: 22px;
+  background: rgba(255, 255, 255, 0.12);
+  pointer-events: none;
+}
+
+/* ⚠️ 只覆盖字号与颜色，**绝不能设置 font-family**：
+   Font Awesome 靠 .fas 类上的 font-family 把私有区码点渲染成图标。
+   实际踩到的表现：<i> 的 computed font-family 变成 SFPro-Regular（继承 body），
+   getBoundingClientRect 宽高为 0、图标不可见。
+   所以这里显式限定只改 font-size / color，把 font-family 交还给 .fas。 */
+html body #fabMenu.fab-island .menu-toggle > i,
+html body #fabMenu.fab-island .menu-toggle > .menu-toggle-icon {
+  font-size: 20px !important;
+  color: inherit !important;
+  line-height: 1 !important;
+  display: block !important;
+  pointer-events: none;
+  /* 不写 font-family —— 交给 Font Awesome 的 .fas 规则 */
+}
+/* 播放列表按钮的图标是**内联 SVG**（三横线），不是 Font Awesome 字形。
+   原因：FA 样式表从 CDN 异步加载，加载失败或检测时序竞态时，
+   detectFontAwesome() 会给 <html> 加 .no-fa，随后
+   `html.no-fa ... .menu-toggle > i { display:none }` 把图标藏掉 ——
+   表现就是「播放列表只剩四个字、其它项却有图标」（用户 2026-11-08 实际反馈）。
+   内联 SVG 用 currentColor + stroke 绘制，不依赖任何字体文件，永远可见。 */
+html body #fabMenu.fab-island .menu-toggle > .menu-toggle-icon {
+  width: 20px !important;
+  height: 20px !important;
+  flex: 0 0 auto !important;
+  stroke: currentColor;
+  /* 视觉重量对齐：右侧五项的 Font Awesome 字形是**实心填充**，
+     而三横线是 stroke 描边。默认 2px 描边在大字号下会显得比实心图标「细一圈」，
+     并排时明显违和。2.6px 让线条厚度接近实心字形的笔画宽度。 */
+  stroke-width: 2.6 !important;
+}
+/* Font Awesome 样式表缺失时（CDN 未加载 / 离线 / 内网屏蔽），
+   .fas 的 font-family 不生效，<i> 是 0×0 的空盒子，但仍作为 flex 子项
+   占一个槽位 + 吃一个 gap，把下面的标签挤出按钮外。
+   这里用 JS 在校验后给 <html> 加 .no-fa 类来兜底（见 js/fab-island.js 的
+   detectFontAwesome），而不是用 :empty —— Font Awesome 正常工作时 <i>
+   本身也是空的（字形来自 ::before 的 content），:empty 会把正常图标也误伤。
+
+   ⚠️ 只作用于 <i>（FA 字形），**不要波及 .menu-toggle-icon（内联 SVG）**：
+   后者不依赖字体，任何时候都该显示。 */
+html.no-fa body #fabMenu.fab-island .menu-toggle > i {
+  display: none !important;
+}
+html.no-fa body #fabMenu.fab-island .menu-toggle .fab-label {
+  /* 没有图标时标签单独居中，不要留出图标的位置 */
+  font-size: 11px !important;
+}
+/* 播放列表按钮的文字标签：与栏内图标格用同一套排版
+   （图标在上、标签在下，靠 flex column + gap 自然堆叠，不用绝对定位 ——
+     绝对定位会让它脱离文档流、把图标挤掉） */
+html body #fabMenu.fab-island .menu-toggle .fab-label {
+  font-size: 10px !important;
+  line-height: 1 !important;
+  letter-spacing: 0.2px;
+  color: inherit !important;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* idle 态（长时间无操作）原本会隐藏 .menu-toggle —— 现在它是常驻栏的一部分，
+   若跟着隐藏会出现「栏还在、最左边突然少一块」的破缺，故取消该隐藏。 */
+body.idle-state #fabMenu.fab-island .menu-toggle {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  transform: none !important;
+}
+
+/* ---------- 拖动镜片 ----------
+   只在「按住之后」出现：比选中胶囊上下各溢出 4px、左右各加宽 4px。
+   它是**深色 tint + 一圈极细亮边**，不是第二块玻璃。
+
+   ⚠️ 关键：镜片出现期间，**静止选中胶囊必须让位**（.fab-lens-on 时隐藏）。
+      否则旧胶囊和镜片会同时画成两个深色块 —— 真机截图里看起来像「同时选中两项」，
+      正是 iOS 明确要避免的情况。镜片是这一瞬间唯一的高亮。
+
+   ── 液态玻璃（两套，按用户的玻璃样式自动选）──
+   iOS 的镜片是有光学效果的：它「看穿」栏体，内部比栏体略亮、有一圈细亮边。
+   本项目提供两条路，JS 自动选择：
+
+   A) **CSS 光学模拟（默认）**
+      多层 inset 阴影模拟凸面边缘的高光与内阴影，再加极淡的主色外发光。
+      为什么默认用这个：真折射需要背景有**可折射的内容**，而本页背景是纯黑
+      （--bg-dark:#000），折射黑背景 = 看不出效果。实测把真折射加到镜片上，
+      渲染出来与纯色几乎无差别，只多了一圈淡鬼影。
+
+   B) **真折射（当用户开启「折射」玻璃样式时自动接管）**
+      js/fab-island.js 会调 HarmoniaLiquidGlassV2.registerElement(镜片)
+      给镜片挂上自己的位移图 + feDisplacementMap。
+      此时本文件的 CSS 光学必须**让位**（加 .lg-refract 类），
+      否则「模拟高光」会和「真折射带」叠在一起，边缘发脏。
+      backdrop-filter 由引擎以「内联 important」写入，本文件不写 backdrop-filter。
+   ⚠️ 形变（gel）与材质的坐标系一致：两者都作用在同一个元素上，
+      引擎用 offsetWidth 建图（布局尺寸），而 transform: scale 是合成层变换，
+      不会让位移图失真 —— 但形变期间宽度变了，镜片边缘折射会短暂对不齐，
+      这是可接受的（iOS 的镜片在形变时同样不重算光学）。
+   ================================================================ */
+html body #fabMenu.fab-island .fab-lens {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  /* 尺寸必须 ≥ 选中胶囊（68×56 / 圆角 28）：
+     镜片若比胶囊小，旧胶囊会从四周露出一圈，看起来像「双层框」。
+     iOS 的镜片是比指示器**更大**的（lensOverflow 4pt、lensExtraWidth 16pt），
+     这里同样取大一圈：68+8 = 76、56+8 = 64。 */
+  width: 76px;
+  height: 64px;
+  margin: -32px 0 0 -38px;                 /* 兜底居中（transform 不可用时的退路） */
+  border-radius: 32px;
+
+  /* ── A) CSS 光学：模拟一块「抬起的玻璃片」 ──
+     分四层，全部是 inset/外阴影，不产生嵌套滤镜：
+       1. 顶部内侧高光    —— 光从左上来，上缘最亮
+       2. 底部内侧暗边    —— 玻璃厚度带来的内阴影
+       3. 一圈极细亮边    —— 折射带在 2D 上的替代（0.5px）
+       4. 向上的柔和投影  —— 镜片比栏体高，投影落在栏体上
+     底色保持深色 tint（iOS 27 暗色下玻璃更亮 ⇒ 选中项更深）。 */
+  background:
+    linear-gradient(180deg,
+      rgba(255, 255, 255, 0.10) 0%,
+      rgba(255, 255, 255, 0.02) 42%,
+      rgba(0, 0, 0, 0.05) 100%),
+    rgba(0, 0, 0, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),      /* 1 顶部高光 */
+    inset 0 -12px 18px -12px rgba(0, 0, 0, 0.55), /* 2 底部内阴影（厚度感） */
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.20),  /* 3 细亮边（折射带替代） */
+    0 6px 18px -6px rgba(0, 0, 0, 0.60),          /* 4 向上投影 */
+    0 1px 0 rgba(255, 255, 255, 0.06);
+  pointer-events: none;
+  z-index: 1;                              /* 图标格(z-index:2)压在它上面 */
+  opacity: 0;
+  /* 缩放原点是元素中心：拉伸围绕中心对称，不会一侧顶到栏边 */
+  transform-origin: center center;
+  /* 只对 opacity 做过渡。形变的回弹由 JS 的 rAF 速度衰减驱动，
+     这里再加 transform 过渡会双缓冲、观感拖沓。 */
+  transition: opacity 0.12s ease;
+}
+
+/* ── B) 真折射接管时，CSS 光学让位 ──
+   引擎会给镜片挂 backdrop-filter:url(#…)（内联 important）。
+   此时若保留模拟高光，会和真折射带叠在一起、边缘发脏。
+   只保留「深色 tint」（让镜片仍是选中指示器）+ 投影（层次感仍需要），
+   去掉模拟的折射带与顶部高光 —— 那部分由真折射承担。 */
+html body #fabMenu.fab-island .fab-lens.lg-refract {
+  background: rgba(0, 0, 0, 0.34);
+  box-shadow:
+    0 6px 18px -6px rgba(0, 0, 0, 0.60),
+    0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+/* 镜片在场时：显示 + 接管居中与形变（覆盖 margin 兜底） */
+html body #fabMenu.fab-island.fab-lens-on .fab-lens {
+  opacity: 1;
+  margin: 0;
+  transform: translate(-50%, -50%)
+             scale(var(--gel-sx, 1), var(--gel-sy, 1));
+}
+/* 形变中的轻微压暗：拉长时表面张力变化，视觉上更像液体而非刚体 */
+html body #fabMenu.fab-island .fab-lens.fab-lens-gel {
+  background-color: rgba(0, 0, 0, 0.40);
+}
+/* 镜片在场时，静止选中胶囊隐藏 —— 只允许一个深色块。
+   注意：这条是**双保险**。真正让位的是 JS 里的 suspendSelection()：
+   选中项的可见性由 main.js 的内联 display 控制（MV 开关），内联样式
+   优先级高于任何选择器，纯 CSS 覆盖不可靠。JS 直接摘掉 .fab-selected 类
+   才是确定的做法（见 js/fab-island.js 的 suspendSelection）。 */
+html body #fabMenu.fab-island.fab-lens-on .fab-item.fab-selected {
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* ---------- 键盘焦点环 ----------
+   base.css 的全局 :focus-visible 是 outline:2px solid primary + border-radius:4px ——
+   在无边框图标上会画出一个**方形主色描边**，破坏观感（真机截图确认）。
+   改成同圆角的柔和环形，保留键盘焦点可见性（无障碍要求）。 */
+html body #fabMenu.fab-island .fab-item:focus-visible {
+  outline: none !important;
+  border-radius: 28px !important;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.42) !important;
+}
+
+/* ---------- 与既有底部元素的避让 ----------
+   player.css 的 .lyrics-controls-bar{position:fixed;bottom:28px;right:24px}（80×36）
+   会与本栏重叠 → 上移到栏体之上。 */
+body .lyrics-controls-bar {
+  bottom: 104px !important;
+}
+
+/* ---------- 窄屏适配 ----------
+   6 项 × 68px + padding = 424px，超出 375px 视口。
+   375px 宽下：6 × 56 + 16 = 352px，仍能完整放下，不必隐藏标签。 */
+@media (max-width: 560px) {
+  html body #fabMenu.fab-island {
+    height: 64px !important;
+    border-radius: 32px !important;
+    bottom: 14px !important;
+    padding: 0 6px !important;
+  }
+  html body #fabMenu.fab-island .fab-viewport { height: 64px !important; }
+  html body #fabMenu.fab-island .fab-item {
+    width: 56px !important;
+    height: 50px !important;
+    border-radius: 25px !important;
+    gap: 3px !important;
+  }
+  html body #fabMenu.fab-island .fab-item .fab-label {
+    font-size: 9px !important;
+    letter-spacing: 0 !important;
+  }
+  html body #fabMenu.fab-island .fab-lens {
+    width: 62px; height: 58px;
+    margin: -29px 0 0 -31px;
+    border-radius: 29px;
+  }
+  body .lyrics-controls-bar { bottom: 92px !important; }
+}
+
+/* 超窄屏（<360px）：标签再缩一档，绝不换行 */
+@media (max-width: 360px) {
+  html body #fabMenu.fab-island .fab-item { width: 50px !important; }
+  html body #fabMenu.fab-island .fab-item .fab-label { font-size: 8.5px !important; }
+}
+
+/* ---------- 减少动效 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  html body #fabMenu.fab-island,
+  html body #fabMenu.fab-island .fab-item,
+  html body #fabMenu.fab-island .fab-lens {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+}

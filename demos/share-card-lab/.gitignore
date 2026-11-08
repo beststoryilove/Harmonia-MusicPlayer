@@ -1,3 +1,0 @@
-# 截图产物：可由 `node tests/screenshot.mjs` 随时重生成，不入库。
-# 单张 PNG 约 2MB，六张合计十几 MB，提交进来只会让仓库变重。
-tests/out/

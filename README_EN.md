@@ -25,6 +25,32 @@ The project is built with a pure front-end tech stack (HTML / CSS / Vanilla JS) 
 
 ---
 
+## 🚀 Quick Start
+
+**Online**: just open the GitHub Pages URL — no installation required.
+
+**Local**: this is a pure static site — **no build step, no dependencies**. Pick any:
+
+```bash
+# Option 1: Python (usually preinstalled)
+cd Harmonia-MusicPlayer
+python -m http.server 8080
+
+# Option 2: Node.js
+npx serve .
+
+# Option 3: open main.html directly in a browser
+```
+
+Then visit `http://localhost:8080`.
+
+> ⚠️ **Serve over HTTP** rather than double-clicking the file (`file://`):
+> browsers apply stricter CORS/media rules to `file://`, which may break audio, cover art, or lyrics loading.
+>
+> 📌 On first visit you must accept the terms; KuGou features (playlist sync, VIP quality) require signing in via **Settings → Account**.
+
+---
+
 ## ✨ Features
 
 ### 🎵 Multi-Source Playback
@@ -128,44 +154,86 @@ The project is built with a pure front-end tech stack (HTML / CSS / Vanilla JS) 
 ## 🏗️ Architecture
 
 ```
-Harmonia/
-├── main.html              # Main page (all DOM & modals)
+Harmonia-MusicPlayer/
+├── index.html             # Landing page (smart redirect to main.html)
+├── main.html              # Main page (full DOM & all modals, 1400+ lines)
 ├── favicon.ico            # Site icon
-├── css/
-│   ├── variables.css      # CSS variables / font definitions
-│   ├── base.css           # Global styles / Dynamic Island / common components
+│
+├── css/                   # Styles (19 files)
+│   ├── variables.css      # CSS variables / fonts / liquid-glass params
+│   ├── base.css           # Global reset & common components
+│   ├── titlebar.css       # Desktop custom title bar
 │   ├── layout.css         # Main layout
-│   ├── sidebar.css        # Sidebar / playlists
-│   ├── search.css         # Search panel styles
-│   ├── player.css         # Player controls / lyrics styles
+│   ├── dialog.css         # Unified modal shell (overlay / centered surface / motion)
+│   ├── splash.css         # Splash loading animation
+│   ├── fab-island.css     # Bottom capsule menu bar
+│   ├── sidebar.css        # Playlists / My playlists / Playlist detail
+│   ├── search.css         # Search panel & result list
+│   ├── player.css         # Player controls (cover / progress / volume / EQ)
+│   ├── lyrics.css         # Lyrics view & animations
 │   ├── settings.css       # Settings panel
-│   ├── lyrics.css         # Lyrics enhancement animations
+│   ├── discovery.css      # Discover music (charts / personal FM / daily)
 │   ├── share.css          # Share card modal
-│   ├── responsive.css     # Responsive adaptations
-│   └── fonts/             # Font assets (Apple PingFang / SF Pro)
-│       ├── PingFangSC-Regular.woff2
-│       ├── PingFangSC-Semibold.woff2
-│       ├── sf-pro-display_regular.woff2
-│       └── sf-pro-display_semibold.woff2
-├── js/
-│   ├── main.js            # Main logic (~12800 lines)
-│   │   ├── Dynamic Island control
-│   │   ├── Play / pause / track switching
+│   ├── comments.css       # Song comments
+│   ├── dynamic-bg.css     # Dynamic background
+│   ├── consent.css        # Terms / privacy consent gate
+│   ├── responsive.css     # Responsive & mobile adaptations
+│   ├── liquid-glass-v2.css# Liquid glass material (refraction mode)
+│   ├── fonts/             # Fonts (PingFang SC / SF Pro, 4 woff2)
+│   └── vendor/
+│       └── amll-core.css  # AMLL lyrics engine styles (same version as bundle)
+│
+├── js/                    # Scripts (17 files, zero deps, no bundler)
+│   ├── main.js            # Main logic (~17,700 lines)
+│   │   ├── Dynamic Island control & toasts
+│   │   ├── Play / pause / track switching / gapless preload
+│   │   ├── Smart transition mixing (BPM / key / loudness matching)
 │   │   ├── Search / pagination
-│   │   ├── Lyrics parsing & rendering (AMLL + Classic)
-│   │   ├── Playlist CRUD
-│   │   ├── KuGou API / VIP
-│   │   ├── Equalizer (Web Audio)
-│   │   ├── PiP (Picture-in-Picture)
-│   │   ├── Share card generation
-│   │   ├── Settings persistence
-│   │   └── Keyboard shortcuts / initialization
-│   ├── stFlacRepair.js    # FLAC/WAV lossless tail repair (smart transition)
-│   └── MODULES.md         # Module documentation
-├── demos/                 # Feature demos (liquid-elastic-switch)
-├── docs/                  # Design docs & plans (docs/superpowers/ specs)
-├── superpowers/           # Skills / workflows directory
-└── tests/                 # Zero-dependency node tests (flac-repair.test.mjs etc.)
+│   │   ├── Lyrics parsing (LRC / YRC / QRC / KRC / TTML) & rendering
+│   │   ├── Playlist CRUD & playlist session queue
+│   │   ├── KuGou API / login / VIP claim
+│   │   ├── Equalizer (Web Audio, 10-band)
+│   │   ├── PiP & desktop lyrics
+│   │   ├── Share card assembly & export (3 templates)
+│   │   ├── Settings persistence / shortcuts / init
+│   │   └── Unified dialog lifecycle wiring (dialog-manager)
+│   ├── dialog-manager.js  # Modal controller (open/close / mutual exclusion / focus trap / scroll lock)
+│   ├── fab-island.js      # Bottom capsule menu bar interaction engine
+│   ├── liquid-glass-v2.js # Liquid glass refraction renderer
+│   ├── dynamic-bg.js      # Dynamic background engine
+│   ├── cover-scale.js     # Cover scaling tied to playback state
+│   ├── automix.js         # AutoMix early dispatch
+│   ├── automix-analysis.js# Audio analysis (BPM / key / energy)
+│   ├── automix-worker.js  # Audio analysis worker
+│   ├── stFlacRepair.js    # FLAC / WAV tail repair (smart transition)
+│   ├── consent.js         # Consent gate logic
+│   ├── splash.js          # Splash animation controller
+│   ├── titlebar.js        # Desktop title bar (window controls)
+│   ├── lib/
+│   │   ├── pure.js        # Pure function library (unit-testable in Node)
+│   │   ├── share-cards.js # Share card rendering (3 templates + QR matrix)
+│   │   ├── net-scheduler.js   # Network rate limiting & scheduling
+│   │   ├── settings-search.js # In-settings search (pinyin index)
+│   │   └── github-feed.js # GitHub feed (dev progress block)
+│   └── vendor/            # Bundled AMLL bundles (do not edit manually)
+│       ├── amll-core.bundle.mjs
+│       ├── amll-lyric.bundle.mjs
+│       ├── amll-bg.bundle.mjs
+│       └── THIRD-PARTY-NOTICES.txt
+│
+├── fonts/                 # Font backup copy (identical to css/fonts/)
+│
+├── agreement.html         # Terms of service
+├── privacy.html           # Privacy policy
+├── tiaokuan.html          # Terms page
+├── Q&A.html               # FAQ
+├── qrcode_1779913195527.jpg # Community QR code
+├── LICENSE                # Project license
+├── LICENSE-AMLL.txt       # AMLL license (AGPL)
+├── THIRD-PARTY-NOTICES.txt# Third-party notices
+│
+└── .github/workflows/
+    └── static.yml         # GitHub Pages auto deploy
 ```
 
 ### Tech Stack
@@ -175,11 +243,12 @@ Harmonia/
 | **Markup** | HTML5 |
 | **Styles** | CSS3 (Liquid Glass, Flexbox, Grid, Animation, Backdrop Filter) |
 | **Script** | Vanilla JavaScript (ES6+) / Zero dependencies |
-| **Lyrics Engine** | [@applemusic-like-lyrics/core](https://github.com/amll-dev/applemusic-like-lyrics) 0.6.0 + [lyric](https://github.com/amll-dev/applemusic-like-lyrics) 1.1.0 (bundled locally; build setup in `tools/amll-build/`) |
-| **Audio Processing** | Web Audio API (10-band EQ) |
+| **Lyrics Engine** | [@applemusic-like-lyrics/core](https://github.com/amll-dev/applemusic-like-lyrics) 0.6.0 + [lyric](https://github.com/amll-dev/applemusic-like-lyrics) 1.1.0 (bundled locally, shipped with the repo) |
+| **Audio Processing** | Web Audio API (10-band EQ / mixing console / loudness analysis) |
 | **Desktop Extension** | Picture-in-Picture API / WebSocket |
 | **Icons** | [Font Awesome 6.4](https://fontawesome.com/) |
 | **Fonts** | Apple PingFang / SF Pro |
+| **Deployment** | GitHub Pages (static hosting, no build step) |
 
 ---
 

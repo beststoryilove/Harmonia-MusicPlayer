@@ -1,0 +1,103 @@
+/* ================================================================
+   Harmonia · 统一窗口（模态）公共外壳样式
+   ================================================================
+   本文件是「播放列表窗口」「设置窗口」等所有模态窗口的**公共外壳**：
+   遮罩 + 居中面板 + 进出场动效 + 滚动锁 + 层级。
+
+   职责边界：
+     - 遮罩层类名：.dialog            （配 .active 表示打开）
+     - 面板层类名：.dialog__surface    （居中显示的内容面板）
+     - 面板标题类名：.dialog__title    （供 aria-labelledby 指向）
+   窗口的**生命周期**（打开/关闭/焦点陷阱）由 js/dialog-manager.js 负责，
+   本文件只管外观，不含任何脚本逻辑。
+
+   加载位置：main.html 中在 css/liquid-glass-v2.css 之后、css/layout.css 之前。
+   双源：Harmonia/css/dialog.css 与 网页源码/css/dialog.css 必须一致。
+   ================================================================ */
+
+/* —— 遮罩层 ——
+   visibility 而非仅 opacity：关闭态下整层不可聚焦，避免键盘 Tab 进入死区。
+
+   ⚠️ visibility 必须**退出 transition**，否则「打开窗口 → 立刻把焦点送进面板」
+      会失败：visibility 参与过渡时，.active 生效后的那一瞬间 computed visibility
+      仍是 hidden，浏览器会拒绝给 visibility:hidden 的元素.focus()，
+      焦点静默落回 body（实测 headless Chrome：立即聚焦与等一帧聚焦都失败）。
+      故：关闭时延迟到淡出结束再切 hidden，打开时立即切 visible。 */
+.dialog{position:fixed;inset:0;z-index:2001;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;background:rgba(0,0,0,.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);opacity:0;visibility:hidden;transition:opacity .22s ease,visibility 0s linear .22s}
+.dialog.active{opacity:1;visibility:visible;transition:opacity .22s ease,visibility 0s linear 0s}
+/* —— 面板层 —— */
+.dialog__surface{box-sizing:border-box;min-width:0;min-height:0;opacity:0;transform:translateY(12px) scale(.98);transition:transform .22s ease,opacity .22s ease}
+.dialog.active .dialog__surface{opacity:1;transform:translateY(0) scale(1)}
+/* 设置遮罩层级（与 .dialog 同级，单独保留一份便于层级契约被直接断言） */
+.settings-modal-overlay{z-index:2001}
+/* 窗口打开期间锁定 body 滚动（由 dialog-manager.js 挂/摘 body.dialog-open） */
+body.dialog-open{overflow:hidden}
+
+/* —— 播放列表窗口 ——
+   从「左侧抽屉」改为「居中窗口」：不再 fixed 定位，不再 translateX 滑入。
+   ID 选择器用于压过 css/sidebar.css 里遗留的 .sidebar 尺寸规则。 */
+#sidebar.dialog__surface{position:relative;inset:auto;transform:translateY(12px) scale(.98);width:min(860px,calc(100vw - 64px));height:min(760px,calc(100dvh - 96px));max-width:100%;max-height:100%;display:flex;flex-direction:column;overflow:hidden;border:1px solid rgba(255,255,255,.16);border-radius:28px}
+.dialog.active #sidebar.dialog__surface{transform:translateY(0) scale(1)}
+
+/* —— 设置窗口的桌面外观 ——
+   沿用 css/responsive.css 里既有的桌面尺寸（width:90% / max-width:860px / height:600px），
+   只在此处补上 max-height 限高，避免小屏超高时溢出视口。
+   移动端（≤768px）的尺寸与内部布局仍由 css/responsive.css 的媒体查询负责，此处不覆盖。 */
+/* 动态视口高度：js/dialog-manager.js 用 visualViewport 的高度写入
+   --dialog-viewport-height（软键盘弹起时 WebView 真的会变矮）。
+   这里的 100dvh 只是**脚本未加载时的兜底**；控制器写在 documentElement 上的
+   内联值优先级更高，两者不冲突。 */
+:root{--dialog-viewport-height:100dvh}
+/* 底部常驻 FAB 胶囊栏的避让高度：栏体 bottom:18px + height:70px = 88px。
+   移动端窗口要在它上方收住，否则窗口底部（尤其是「移除选中」按钮）会被挡住。
+   ⚠️ 这个值必须与 css/fab-island.css 的 .fab-island 定位保持一致；
+   改栏体尺寸时同步改这里（tests/dialog-manager.test.js 有契约断言）。 */
+:root{--fab-bar-reserve:88px}
+
+@media(min-width:769px){.settings-container.dialog__surface{width:90%;max-width:860px;height:600px;max-height:calc(var(--dialog-viewport-height) - 32px)}}
+
+@media(max-width:768px){
+  .dialog{padding:12px}
+  /* 底部必须为常驻的 FAB 胶囊栏让位。
+     `fab-island.css` 里栏体是 position:fixed + bottom:18px + height:70px，
+     即**占满底部 88px**（含上下留白）。
+     窗口原先按 `- 24px` 撑到几乎满屏，实测窗口底边与栏顶重叠 66px、
+     「移除选中」按钮被遮住 53px（用户 2026-11-08 反馈）。
+     这里额外扣掉 --fab-bar-reserve（见下方 :root 定义）。
+
+     ⚠️ 光减高度不够：.dialog 是 `align-items:center`，减掉的高度会被
+     上下**平分**，窗口底边仍然侵入胶囊栏（实测残余遮挡 9px）。
+     故移动端改为顶部对齐，让扣掉的预留高度全部落在底部。 */
+  .dialog{align-items:flex-start}
+  #sidebar.dialog__surface{width:100%;height:calc(var(--dialog-viewport-height) - var(--fab-bar-reserve) - 24px);border-radius:24px}
+  /* 标题栏收紧（作用域限定在 #sidebar，避免误伤设置窗口里的 .sidebar-header） */
+  #sidebar .sidebar-header{padding:16px 16px 12px}
+  #sidebar .sidebar-title{font-size:18px}
+  /* 四页签保持单行，空间不足时横向滚动，不换行 */
+  #sidebar .sidebar-tabs{padding:0 16px 12px;gap:6px;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  #sidebar .sidebar-tabs::-webkit-scrollbar{display:none}
+  #sidebar .sidebar-search-sort-container{padding:10px 12px}
+  /* 列表占满剩余高度并独立滚动 */
+  #sidebar .sidebar-content{min-height:0;flex:1}
+  /* 底部操作区固定，不被列表挤出屏幕 */
+  #sidebar .sidebar-footer{flex-shrink:0;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+  /* 触控目标 ≥44px（Apple HIG / Material 最小可点区域）。
+     取 46px 而非 44px：flex 布局下元素高度会有亚像素舍入，
+     实测 44px 在 390px 宽的机型上量到 43px，会差 1px 不达标。 */
+  .sidebar-tab{flex:0 0 auto;min-width:88px;min-height:46px}
+}
+@media(max-width:480px){#sidebar.dialog__surface{border-radius:22px}}
+/* 横屏/矮屏：按实际可用高度收缩，关闭按钮与底部操作区不出屏。
+   ⚠️ 手机横屏时视口宽度往往 >768px（如 844x390），**不会**命中上面的 ≤768px 块，
+   于是页签会退回桌面尺寸（触控高度只有 34px，低于 44px 下限，且不横向滚动）。
+   故这里按「高度矮」而不是「宽度窄」再补一份触控与滚动规则。 */
+@media(max-height:520px) and (orientation:landscape){
+  .dialog{padding:8px;align-items:flex-start}
+  /* 横屏同样要给底部胶囊栏让位（栏体在横屏下依然是 fixed + bottom:18 + h:70） */
+  #sidebar.dialog__surface{height:calc(var(--dialog-viewport-height) - var(--fab-bar-reserve) - 16px)}
+  #sidebar .sidebar-header{padding-top:8px;padding-bottom:8px}
+  #sidebar .sidebar-tabs{padding:0 16px 12px;gap:6px;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  #sidebar .sidebar-tabs::-webkit-scrollbar{display:none}
+  .sidebar-tab{flex:0 0 auto;min-width:88px;min-height:46px}
+}
+@media(prefers-reduced-motion:reduce){.dialog,.dialog__surface,#sidebar.dialog__surface{transition:none}.dialog__surface,#sidebar.dialog__surface{transform:none}}
