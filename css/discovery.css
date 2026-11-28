@@ -12,7 +12,9 @@
   backdrop-filter:blur(8px) !important;
   -webkit-backdrop-filter:blur(8px) !important;
   display:flex;align-items:center;justify-content:center;
-  z-index:2001;
+  /* 2210：与 .dialog 一致，必须高于灵动岛 2102 与底部 FAB 栏 2100，
+     否则灵动岛会压在「发现音乐」面板之上（UI设计审查报告 L1）。 */
+  z-index:var(--z-dialog, 2210);
   opacity:0;visibility:hidden;
   transition:opacity 0.3s ease,visibility 0.3s ease;
 }

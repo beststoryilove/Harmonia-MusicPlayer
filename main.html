@@ -16,9 +16,16 @@
 <!-- 开屏加载动画样式（首帧即显示，资源就绪后由 js/splash.js 淡出移除） -->
 <link rel="stylesheet" href="css/splash.css"/>
 <noscript><style>#splashScreen{display:none!important}</style></noscript>
-<!-- 非关键第三方样式异步加载（Font Awesome 6.4.0 带 SRI 完整性校验） -->
-<link rel="preload" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" as="style" crossorigin="anonymous" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" onload="this.onload=null;this.rel=&quot;stylesheet&quot;"/>
-<noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" crossorigin="anonymous" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw=="/></noscript>
+<!-- Font Awesome：**本地子集**（UI设计审查报告 E1 图标本地化）
+     原先从 cdnjs 预加载 6.4.0 全量包（约 100KB CSS + 数份字体）。改为随包发布的
+     本地子集（css/vendor/fa/，共约 19KB），收益：
+       ① 消除单点依赖 —— CDN 被墙/离线时不再整屏图标塌成方框；
+       ② 体积从 ~100KB 降到 12.7KB CSS + 5.4KB 字体；
+       ③ 首屏无跨域 preload，少一次 DNS/TLS。
+     子集覆盖校验：网页版实际用到的 63 个 fa-* 图标 100% 命中（0 缺失），
+     生成脚本见 HarmoniaApp/网页源码/scripts/subset-fa.py。
+     加分项：本文件已不再需要 cdnjs 的 preconnect（见下方 preconnect 列表）。 -->
+<link rel="stylesheet" href="css/vendor/fa/css/all.min.css"/>
 <!-- AMLL 核心样式：必须与 js/vendor/amll-core.bundle.mjs（core 0.6.0）同版本。
      原为 https://unpkg.com/@applemusic-like-lyrics/core@0.5.1/dist/style.css —— 引擎升到
      0.6.0 后样式仍是 0.5.1，二者不兼容：0.6.0 改用 mask-image 渐变实现逐字高亮，
@@ -42,13 +49,14 @@
 <link rel="stylesheet" href="css/search.css"/>
 <link rel="stylesheet" href="css/player.css"/>
 <link rel="stylesheet" href="css/settings.css"/>
-<link rel="stylesheet" href="css/lyrics.css?v=2"/>
+<link rel="stylesheet" href="css/lyrics.css?v=4"/>
 <!-- AMLL 动态背景宿主样式（背景容器 + 速度滑块；仅开关开启时生效） -->
 <link rel="stylesheet" href="css/dynamic-bg.css?v=1"/>
 <link rel="stylesheet" href="css/share.css"/>
 <link rel="stylesheet" href="css/responsive.css"/>
 <link rel="stylesheet" href="css/discovery.css?v=2"/>
 <link rel="stylesheet" href="css/comments.css?v=2"/>
+<link rel="stylesheet" href="css/image-viewer.css?v=1"/>
 <!-- 协议同意门样式（js/consent.js 的表现层；z-index 低于 splash） -->
 <link rel="stylesheet" href="css/consent.css?v=1"/>
 <link rel="preconnect" href="https://cdnjs.cloudflare.com"/>
@@ -189,7 +197,7 @@
         <div class="fab-item" data-action="pip" title="迷你播放器" role="menuitem" tabindex="0" aria-label="迷你播放器">
           <i class="fas fa-window-restore"></i>
         </div>
-        <div class="fab-item" data-action="lyrics-rerequest" title="重新请求歌词" role="menuitem" tabindex="0" aria-label="重新请求歌词">
+        <div class="fab-item" data-action="lyrics" title="歌词：搜索 / 匹配 / 换用" role="menuitem" tabindex="0" aria-label="歌词">
           <i class="fas fa-rotate-right"></i>
         </div>
         <div class="fab-item" data-action="discover" title="发现音乐（排行榜/私人FM/每日推荐）" role="menuitem" tabindex="0" aria-label="发现音乐">
@@ -203,8 +211,10 @@
   </div>
 
   <!-- 常驻歌词控制按钮 -->
+  <!-- 翻译小窗作为控制栏的绝对定位子元素：栏体自身在各断点被 fab-island.css /
+       responsive.css 改过 bottom，小窗挂在栏内就不必重复那些魔数。 -->
 	  <div class="lyrics-controls-bar">
-	    <button class="lyrics-ctrl-btn" id="trToggleBtn" aria-label="切换翻译和罗马音显示">
+	    <button class="lyrics-ctrl-btn" id="trToggleBtn" aria-label="翻译与罗马音" aria-haspopup="true" aria-controls="lyricsTrPanel" aria-expanded="false">
 	      <i class="fas fa-language"></i>
 	      <span class="tooltip">翻译 / 罗马音</span>
 	    </button>
@@ -216,16 +226,66 @@
       <i class="fas fa-align-left"></i>
       <span class="tooltip">歌词</span>
     </button>
+
+    <!-- 歌词翻译小窗（点击翻译按钮原地展开；无译文且无罗马音时按钮整体隐藏）
+         内容顺序与「先决定要不要看，再决定看哪种」一致：翻译开关 → 语言单选 → 罗马音开关。
+         语言列表仅在译文语言 ≥ 2 种时出现，由 js/main.js 的 renderLyricTrPanel 控制。 -->
+    <div class="lyrics-tr-panel" id="lyricsTrPanel" role="group" aria-label="歌词翻译设置">
+      <div class="lyrics-tr-head">歌词翻译</div>
+      <label class="lyrics-tr-row" data-tr-row="translation">
+        <span class="lyrics-tr-name">显示翻译</span>
+        <span class="switch"><input type="checkbox" data-tr-toggle="translation" aria-label="显示歌词翻译"><span class="slider"></span></span>
+      </label>
+      <div class="lyrics-tr-langs" data-tr-langs role="radiogroup" aria-label="选择译文语言" hidden></div>
+      <label class="lyrics-tr-row" data-tr-row="roman">
+        <span class="lyrics-tr-name">显示罗马音</span>
+        <span class="switch"><input type="checkbox" data-tr-toggle="roman" aria-label="显示歌词罗马音"><span class="slider"></span></span>
+      </label>
+      <div class="lyrics-tr-empty" data-tr-empty hidden>当前歌词没有可用译文</div>
+    </div>
   </div>
 
-  <div class="lyrics-rerequest-modal-overlay" id="lyricsRerequestModalOverlay" role="dialog" aria-modal="true" aria-label="重新请求歌词">
-    <div class="lyrics-rerequest-modal">
-      <div class="lyrics-rerequest-title">重新请求歌词</div>
-      <div class="lyrics-rerequest-copy" id="lyricsRerequestCopy"></div>
-      <div class="lyrics-rerequest-actions">
-        <button class="ios-btn secondary" id="lyricsRerequestCancelBtn">取消</button>
-        <button class="ios-btn primary" id="lyricsRerequestConfirmBtn">确认重新请求</button>
+  <!-- 「歌词」三步向导：搜索网易云候选 → 逐候选匹配 AMLLDB TTML → 应用。
+       步骤指示只是一行面包屑（用户明确要「单行进度文案」而非纵向步骤条），
+       真正的实时进度写在 #lyricsPanelStatus 里。 -->
+  <div class="lyrics-panel-overlay" id="lyricsPanelOverlay" role="dialog" aria-modal="true" aria-labelledby="lyricsPanelTitle">
+    <div class="lyrics-panel">
+      <div class="lyrics-panel-head">
+        <div class="lyrics-panel-title" id="lyricsPanelTitle">歌词</div>
+        <button class="lyrics-panel-close" id="lyricsPanelCloseBtn" type="button" aria-label="关闭歌词面板">
+          <i class="fas fa-times"></i>
+        </button>
       </div>
+      <div class="lyrics-panel-song" id="lyricsPanelSong"></div>
+      <div class="lyrics-panel-steps" id="lyricsPanelSteps" aria-hidden="true">
+        <span class="lyrics-panel-step" data-step="1">1 搜索</span>
+        <span class="lyrics-panel-step" data-step="2">2 匹配</span>
+        <span class="lyrics-panel-step" data-step="3">3 应用</span>
+      </div>
+      <div class="lyrics-panel-status" id="lyricsPanelStatus" role="status" aria-live="polite"></div>
+      <div class="lyrics-panel-body" id="lyricsPanelBody"></div>
+      <!-- 自定义过滤规则：折叠式，与歌词请求同窗——用户在这里发现元数据没过滤干净时，
+           就地补规则，不用再跳去设置页翻。 -->
+      <div class="lyrics-panel-filter" id="lyricsPanelFilter">
+        <button class="lyrics-panel-filter-head" id="lyricsPanelFilterToggle" type="button"
+          aria-expanded="false" aria-controls="lyricsPanelFilterBody">
+          <i class="fas fa-filter"></i>
+          <span>过滤规则</span>
+          <span class="lyrics-panel-filter-hint" id="lyricsPanelFilterHint"></span>
+          <i class="fas fa-chevron-down lyrics-panel-filter-chevron"></i>
+        </button>
+        <div class="lyrics-panel-filter-body" id="lyricsPanelFilterBody" hidden>
+          <!-- 主交互：点歌词行即隐藏。副歌重复的行标 ×N，点一次全删。 -->
+          <div class="lyrics-panel-filter-lines" id="lyricsPanelFilterLines"></div>
+          <details class="lyrics-panel-filter-advanced">
+            <summary>用规则过滤（进阶）</summary>
+            <textarea id="lyricsFilterRulesInput" class="ios-input" rows="4"
+              placeholder="每行一条。写 作词 或 /^制作人[:：]/i&#10;# 井号开头是注释"></textarea>
+          </details>
+          <div class="lyrics-panel-filter-preview" id="lyricsFilterPreview">—</div>
+        </div>
+      </div>
+      <div class="lyrics-panel-actions" id="lyricsPanelActions"></div>
     </div>
   </div>
 
@@ -233,7 +293,7 @@
 	  <div id="mvButton" style="display:none;"></div>
 	  <div id="shareBtn" style="display:none;"></div>
 	  <div id="pipBtn" style="display:none;"></div>
-	  <button id="lyricsRerequestBtn" style="display:none;"></button>
+	  <button id="lyricsPanelBtn" style="display:none;"></button>
 	  <button id="discoveryBtn" style="display:none;" aria-label="发现音乐"></button>
 
   <!-- 酷狗「发现」模态：排行榜浏览 / 私人FM / 每日推荐（列表接口匿名可用；播放需酷狗登录态） -->
@@ -394,7 +454,7 @@
           <div class="setting-item">
             <div class="time-preview-bar">
               <span class="tp-current" id="tpCurrent">0:00</span>
-              <span class="tp-quality">无损</span>
+              <span class="tp-quality">高解析无损</span>
               <span class="tp-duration" id="tpDuration">-3:00</span>
             </div>
           </div>
@@ -422,10 +482,10 @@
             <div class="segmented-control" id="kugouQualityControl">
               <label><input type="radio" name="kugouAudioQuality" value="128"><span>128 kbps MP3</span></label>
               <label><input type="radio" name="kugouAudioQuality" value="320" checked><span>320 kbps MP3</span></label>
-              <label><input type="radio" name="kugouAudioQuality" value="flac"><span>FLAC 无损</span></label>
-              <label><input type="radio" name="kugouAudioQuality" value="high"><span>无损（HQ）</span></label>
+              <label><input type="radio" name="kugouAudioQuality" value="flac"><span>无损</span></label>
+              <label><input type="radio" name="kugouAudioQuality" value="high"><span>高解析无损</span></label>
             </div>
-            <div class="quality-note" id="kugouQualityHint">仅对酷狗源生效；无损/FLAC 请求失败时会自动回退到 320 kbps MP3，避免播放中断。</div>
+            <div class="quality-note" id="kugouQualityHint">仅对酷狗源生效；高解析无损/无损请求失败时会自动回退到 320 kbps MP3，避免播放中断。</div>
           </div>
 	        </div>
 
@@ -544,6 +604,23 @@
               <div class="item-desc">开启后 FAB 快捷菜单将显示 MV 按钮。MV 解析依赖第三方接口，可能不稳定或无法播放。</div>
             </div>
             <label class="switch"><input type="checkbox" id="mvFeatureToggle" aria-label="MV 播放功能"><span class="slider"></span></label>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="group-title">自定义接口</div>
+          <div class="setting-item vertical">
+            <div class="item-label">酷狗接口地址</div>
+            <input type="text" class="ios-input" id="kugouApiBaseInput" autocomplete="off" spellcheck="false" placeholder="留空使用默认接口（https://api-kugou.harmoniamusicplayer.dpdns.org）">
+            <div class="item-desc" style="margin-top: 4px;">
+              仅改变酷狗音源的接口，不影响网易云音源。仅支持由 <a href="https://github.com/MakcRe/KuGouMusicApi" target="_blank" rel="noopener noreferrer" style="color: var(--primary-color); text-decoration: underline;">MakcRe/KuGouMusicApi</a> 项目部署的接口；其他酷狗 API 项目或改版接口不保证兼容。<br>
+              本地开发示例：<code>http://127.0.0.1:3000</code>（服务需以 <code>platform=lite</code> 概念版模式启动）。保存后会刷新页面生效；若当前页面是 HTTPS，浏览器会拦截 http:// 本地接口，请改用 HTTPS 代理或在本地 http / 桌面端环境调试。
+            </div>
+            <div class="item-desc" id="kugouApiBaseStatus" style="margin-top: 4px;">当前生效：默认接口</div>
+            <div style="margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap;">
+              <button class="ios-btn primary" id="kugouApiBaseSaveBtn" type="button">保存并刷新</button>
+              <button class="ios-btn secondary" id="kugouApiBaseResetBtn" type="button">恢复默认</button>
+            </div>
           </div>
         </div>
 
@@ -1116,7 +1193,7 @@
             <span class="time" id="currentTime">0:00</span>
             <div class="quality-tag">
               <svg class="quality-icon" viewBox="0 0 30 20" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><g clip-path="url(#clip0_207_8)"><path d="M16.0117 1.81812C18.4258 1.81812 19.8776 4.78099 20.958 7.92092L21.0631 8.23024L21.1659 8.54011L21.2666 8.84995C21.5987 9.88202 21.8972 10.9037 22.1828 11.8167C22.839 8.96008 22.4949 8.34671 23.1979 8.34671C23.4594 8.34671 23.724 8.53256 23.724 8.87123C23.724 9.0083 23.5105 10.461 23.2136 11.9166L23.1588 12.1809L23.1023 12.4436C23.0068 12.8791 22.9051 13.3002 22.8009 13.6704C25.8224 21.9469 28.0659 11.0453 28.3194 8.81691C28.3564 8.49556 28.5879 8.34672 28.8219 8.34672C29.1344 8.34672 29.3907 8.59283 29.3418 8.96318C28.8009 12.5671 27.9689 18.1818 24.5482 18.1818C22.6604 18.1818 21.5992 16.6374 20.7611 14.8678C20.179 13.6722 19.6841 12.2511 19.2288 10.8221L19.1203 10.4791C19.0844 10.3648 19.0487 10.2505 19.0132 10.1364L18.9073 9.79479C17.8713 6.44275 16.9926 3.33702 15.6457 3.33702C14.9875 3.33702 14.4995 4.05555 14.4657 4.05555C14.4036 4.05555 14.3548 3.76279 13.7401 2.96069C14.3251 2.26231 15.1314 1.81812 16.0117 1.81812ZM4.80934 1.82692C10.1957 1.82692 10.6747 16.6849 13.7232 16.6849C14.0811 16.6849 14.4669 16.4581 14.8886 15.9443C15.122 16.3577 15.3613 16.7247 15.6089 17.0478C15.0004 17.774 14.2433 18.1812 13.2952 18.1812C9.88906 18.1807 8.42559 12.2177 7.16605 8.19178C6.86941 9.48319 6.71544 10.6519 6.65516 11.1766C6.61775 11.5101 6.38397 11.662 6.14846 11.662C5.88728 11.662 5.62398 11.4752 5.62398 11.1416C5.62398 11.1167 5.62545 11.091 5.62848 11.0646C5.80292 9.74118 6.15443 7.73614 6.54802 6.3382C6.02411 4.90309 5.36971 3.33458 4.40561 3.33458C2.45924 3.33458 1.34461 8.44844 1.03117 11.1766C0.993764 11.5101 0.759979 11.662 0.524468 11.662C0.263303 11.662 0 11.4752 0 11.1416C0 11.1167 0.00146422 11.091 0.00449843 11.0646C0.0496669 10.7219 0.0980906 10.373 0.15073 10.0213L0.196904 9.71916C0.204779 9.66871 0.212746 9.61823 0.220807 9.56772L0.27033 9.26437C0.887195 5.57133 2.03712 1.82692 4.80934 1.82692ZM10.3981 1.81878C11.3654 1.81878 12.4031 2.34503 13.2976 3.57969C13.3476 3.63964 13.849 4.45427 14.0072 4.73669C14.554 5.77231 15.0302 7.038 15.4694 8.354L15.5832 8.69833C16.8447 12.5534 17.8174 16.7028 19.3326 16.7028C19.6918 16.7028 20.0814 16.4697 20.5126 15.9442C20.746 16.3575 20.9852 16.7245 21.2329 17.0476C20.6259 17.7724 19.8691 18.1812 18.9192 18.1812C13.565 18.1804 12.983 3.3313 10.0333 3.3313C9.36758 3.3313 8.87559 4.05559 8.84162 4.05559C8.7795 4.05559 8.7307 3.76287 8.11611 2.96083C8.7168 2.24348 9.52906 1.81878 10.3981 1.81878Z" fill="currentColor"></path></g><defs><clipPath id="clip0_207_8"><rect width="30" height="20" fill="currentColor"></rect></clipPath></defs></svg>
-              <span id="qualityText">无损</span>
+              <span id="qualityText">高解析无损</span>
             </div>
             <span class="time" id="duration">0:00</span>
           </div>
@@ -1352,9 +1429,18 @@
 <script defer src="js/splash.js?v=1"></script>
 <script defer src="js/stFlacRepair.js?v=5"></script>
 <script defer src="js/titlebar.js?v=1"></script>
-<script src="js/lib/pure.js?v=3"></script>
-  <script src="js/automix-analysis.js?v=1"></script>
-  <script src="js/automix.js?v=1"></script>
+<script src="js/lib/pure.js?v=4"></script>
+<!-- 多语言歌词翻译纯函数库（非 defer：main.js 是 defer，本文件须先执行完；与 pure.js 同理）。
+     提供译文语言归一/排序/默认选语/语言显示名，主视图与翻译小窗共用同一套判定。 -->
+<script src="js/lib/lyric-translations.js?v=1"></script>
+<!-- 「歌词」面板纯函数库（非 defer：main.js 是 defer，本文件须先执行完；与 pure.js 同理）。
+     承载候选标注 / TTML 判定 / 自定义过滤规则解析 / 来源→格式映射。 -->
+<script src="js/lib/lyrics-match.js?v=1"></script>
+<script src="js/lib/spatial3d-audio.js"></script>
+  <!-- N1（性能）: automix-analysis.js / automix.js 两个同步阻塞 <script> 已移除——
+       经双树交叉 grep 与产物字节探针证实：main.js 对 HarmoniaAutomix/automixToggle 零引用、
+       automix-worker 从未被 new Worker、设置页开关无 JS 绑定 → 三件套是死载荷（46KB/次启动解析）。
+       文件保留在 js/ 目录与双源断言中（防止两树漂移），待功能真正接线时再恢复此标签。 -->
 <!-- 统一请求调度器（非 defer：main.js 是 defer，本文件须先执行完；与 pure.js 同理）。
      提供按 host 并发/限速、GET 在途去重、429 冷却；缺失时 main.js 自动退化为直连 fetch。 -->
 <script src="js/lib/net-scheduler.js?v=1"></script>
@@ -1365,6 +1451,8 @@
 <script src="js/lib/settings-search.js?v=1"></script>
 <!-- 分享卡片绘制库（非 defer：main.js 是 defer，须保证其执行时 HarmoniaShareCards 已存在） -->
 <script src="js/lib/share-cards.js?v=1"></script>
+<!-- 站内图片查看器（评论配图灯箱；非 defer：main.js 是 defer，须先执行完） -->
+<script src="js/lib/image-viewer.js?v=1"></script>
 <!-- 新液态玻璃折射引擎（仅桌面 Chromium 启用；须早于 main.js 以便初始化时读取） -->
 <script defer src="js/liquid-glass-v2.js?v=2"></script>
 <!-- AMLL 动态背景（须早于 main.js：main.js 启动时会调用其 bootstrap） -->

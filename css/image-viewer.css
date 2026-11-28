@@ -1,0 +1,186 @@
+/* ================================================================
+   Harmonia · 站内图片查看器（灯箱）样式
+   ================================================================
+   配套 js/lib/image-viewer.js。节点由脚本惰性创建并 append 到 <body>：
+     .iv-root            遮罩 + 舞台 + 控件（role=dialog / aria-modal）
+     .iv-backdrop        纯黑遮罩（点击关闭）
+     .iv-stage           居中舞台（图片按 contain 适配）
+     .iv-img             图片本体（transform 由脚本写，这里只管基础样式）
+     .iv-btn             圆形控件（上一张 / 下一张 / 关闭）
+     .iv-count           多图计数（2 / 5）
+     .iv-hint            首次打开的轻提示（若干秒后淡出）
+     .iv-error           加载失败兜底（失败文案 + 在新窗口打开原图）
+
+   层级（重要）：评论区面板 2101、设置态灵动岛 2103、分享卡 3000。
+   本灯箱取 2200 —— 稳压评论区，又不盖住分享卡这类「全屏成品预览」。
+
+   动效：只动 transform / opacity，不触发布局；reduced-motion 下全部降到 1ms。
+   双源：Harmonia/css/image-viewer.css 与 网页源码/css/image-viewer.css 逐字节一致。
+   ================================================================ */
+
+.iv-root{
+  position:fixed;inset:0;z-index:2200;
+  display:flex;align-items:center;justify-content:center;
+  background:transparent;
+  opacity:0;visibility:hidden;
+  transition:opacity .22s ease,visibility 0s linear .22s;
+  -webkit-tap-highlight-color:transparent;
+  touch-action:none;
+  overscroll-behavior:contain;
+}
+/* 关闭态延迟切 hidden：与 dialog.css 的取舍相同 ——
+   打开时若 visibility 还在过渡，focus() 会被浏览器拒绝。 */
+.iv-root.is-open{
+  opacity:1;visibility:visible;
+  transition:opacity .22s ease,visibility 0s linear 0s;
+}
+
+/* —— 遮罩 —— */
+.iv-backdrop{
+  position:absolute;inset:0;
+  background:rgba(0,0,0,.9);
+  backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);
+}
+
+/* —— 舞台 —— */
+/* ⚠️ pointer-events:none 是必须的，别改回默认值。
+   舞台铺满视口（width/height:100% + padding），如果它参与命中测试，
+   图片四周的黑边就全落在舞台上，`.iv-backdrop` 永远收不到点击 ——
+   「点空白处关闭」会变成「点了没反应」。故舞台整体让位，
+   只在真正需要交互的图片与失败兜底上重新打开命中。 */
+.iv-stage{
+  position:relative;z-index:1;
+  display:flex;align-items:center;justify-content:center;
+  width:100%;height:100%;
+  padding:56px;
+  box-sizing:border-box;
+  overflow:hidden;
+  pointer-events:none;
+}
+.iv-img{
+  display:block;
+  max-width:100%;max-height:100%;
+  width:auto;height:auto;object-fit:contain;
+  border-radius:10px;
+  box-shadow:0 24px 80px rgba(0,0,0,.55);
+  opacity:0;
+  transition:opacity .18s ease;
+  will-change:transform,opacity;
+  -webkit-user-select:none;user-select:none;
+  -webkit-user-drag:none;
+  cursor:zoom-in;
+  pointer-events:auto;
+  /* 缩放/平移全部由脚本写 transform：这里不设 transition，
+     避免与逐帧跟手的指针事件互相打架。 */
+}
+.iv-img.is-loaded{opacity:1}
+.iv-root.is-dragging .iv-img{cursor:grabbing}
+.iv-root.is-dragging .iv-btn{opacity:0;pointer-events:none}
+
+/* —— 控件 —— */
+.iv-btn{
+  position:absolute;z-index:2;
+  display:flex;align-items:center;justify-content:center;
+  width:44px;height:44px;padding:0;
+  border:1px solid rgba(255,255,255,.14);border-radius:50%;
+  background:rgba(255,255,255,.08);
+  color:rgba(255,255,255,.92);
+  cursor:pointer;
+  transition:background .16s ease,transform .16s ease,opacity .16s ease;
+  -webkit-tap-highlight-color:transparent;
+}
+.iv-btn:hover{background:rgba(255,255,255,.18);transform:scale(1.06)}
+.iv-btn:active{transform:scale(.94)}
+.iv-btn:focus-visible{outline:2px solid rgba(255,255,255,.9);outline-offset:3px}
+.iv-btn:disabled{opacity:.28;cursor:default;transform:none}
+.iv-btn.is-hidden{display:none}
+/* 触控目标保底 44px；视觉圆仍居中 */
+.iv-close{top:18px;right:18px}
+.iv-prev{left:18px;top:50%;margin-top:-22px}
+.iv-next{right:18px;top:50%;margin-top:-22px}
+
+/* ⚠️ 桌面客户端有 38px 自绘窗口栏（titlebar.css：z-index 10001，右上角是
+   「最小化/最大化/关闭窗口」）。灯箱的 ✕ 若也贴在右上角 18px，会正压在
+   系统窗口关闭键上 —— 用户点「关灯箱」直接退出应用（实测 49 个采样点里
+   28 点命中 #tbClose、20 点命中 #tbMaximize）。
+   顶部 UI 一律按窗口栏高度下移，灯箱不能例外。 */
+body.harmonia-titlebar .iv-close{top:calc(18px + var(--titlebar-h))}
+body.harmonia-titlebar .iv-hint{top:calc(56px + var(--titlebar-h))}
+body.harmonia-titlebar .iv-stage{padding-top:calc(56px + var(--titlebar-h))}
+
+/* —— 计数 —— */
+.iv-count{
+  position:absolute;z-index:2;
+  left:50%;bottom:22px;transform:translateX(-50%);
+  padding:5px 12px;border-radius:999px;
+  background:rgba(0,0,0,.5);
+  border:1px solid rgba(255,255,255,.12);
+  font-size:12px;font-weight:600;
+  color:rgba(255,255,255,.88);
+  font-variant-numeric:tabular-nums;
+  letter-spacing:.4px;
+  pointer-events:none;
+}
+
+/* —— 首次提示 —— */
+.iv-hint{
+  position:absolute;z-index:2;
+  left:50%;top:56px;transform:translate(-50%,-8px);
+  padding:7px 14px;border-radius:999px;
+  background:rgba(0,0,0,.55);
+  border:1px solid rgba(255,255,255,.1);
+  font-size:11.5px;color:rgba(255,255,255,.82);
+  white-space:nowrap;
+  opacity:0;pointer-events:none;
+  transition:opacity .2s ease,transform .2s ease;
+}
+.iv-root.is-hint .iv-hint{opacity:1;transform:translate(-50%,0)}
+
+/* —— 加载失败兜底 —— */
+.iv-error{
+  position:absolute;z-index:1;
+  display:flex;flex-direction:column;align-items:center;gap:12px;
+  color:rgba(255,255,255,.72);font-size:13px;text-align:center;
+  padding:0 24px;
+  pointer-events:auto;
+}
+.iv-error[hidden]{display:none}
+.iv-error-link{
+  display:inline-flex;align-items:center;
+  padding:8px 16px;border-radius:999px;
+  background:rgba(255,255,255,.1);
+  border:1px solid rgba(255,255,255,.16);
+  color:#fff;font-size:12px;font-weight:600;text-decoration:none;
+  transition:background .16s ease;
+}
+.iv-error-link:hover{background:rgba(255,255,255,.2)}
+.iv-error-link[hidden]{display:none}
+
+/* —— 机身滚动锁：由脚本挂/摘 body.iv-open —— */
+body.iv-open{overflow:hidden}
+
+/* —— 窄屏：加大控件、缩小内边距，滑动翻页更顺手 —— */
+@media (max-width:560px){
+  .iv-stage{padding:44px 16px 64px}
+  .iv-img{border-radius:6px}
+  .iv-close{top:12px;right:12px}
+  .iv-prev,.iv-next{display:none}   /* 手机上主要靠横滑切换，箭头让位给画面 */
+  .iv-count{bottom:16px}
+  .iv-hint{font-size:11px;padding:6px 12px;max-width:calc(100% - 32px);white-space:normal}
+  /* 窗口栏补偿在窄屏同样成立（桌面客户端窗口变窄时仍要点得到 ✕） */
+  body.harmonia-titlebar .iv-close{top:calc(12px + var(--titlebar-h))}
+  body.harmonia-titlebar .iv-stage{padding-top:calc(44px + var(--titlebar-h))}
+  /* 失败态必须把箭头放回来：此时 .iv-img 是 visibility:hidden 不接收指针，
+     横滑手势失去落点，若再隐藏箭头就彻底没有切图路径
+     （实测 390×760 失败态计数停在 1/2，用户只能关掉重进）。 */
+  .iv-root.is-error .iv-prev,
+  .iv-root.is-error .iv-next{display:flex}
+  /* 失败兜底文案要避开底部计数与两侧箭头 */
+  .iv-error{padding:0 52px}
+}
+
+/* —— 减少动效 —— */
+@media (prefers-reduced-motion:reduce){
+  .iv-root,.iv-img,.iv-btn,.iv-hint{transition-duration:1ms !important}
+}

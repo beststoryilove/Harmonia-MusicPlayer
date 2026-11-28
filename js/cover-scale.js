@@ -74,9 +74,24 @@
       render();
       return;
     }
+    /* ── 'play' 必须无条件放大，不能问「现在有没有在播」 ──────────────
+       旧实现把 'play' 与 'pause' 合并成一条分支，靠 anyPlaying() 区分。
+       那是错的：play 事件的语义就是「这个元素要开始播了」，答案恒为放大；
+       而 anyPlaying() 读的是元素的 paused 标志，**在 play 事件派发那一刻
+       它可能仍是 true**（暂停后立刻恢复播放的常见路径），于是 anyPlaying()
+       返回 false → 'play' 被当成用户暂停处理 → expanded=false →
+       专辑图缩小且此后不再变化（用户报障：开启时一直缩小、暂停/播放不触发动画）。
+
+       现在：play → 直接放大并清闸门；pause 才需要判断是「用户暂停」还是
+       「切歌换 src 引起」还是「自然播完」。 */
+    if (type === 'play') {
+      expanded = true; guardUntil = 0; continuationUntil = 0;
+      render();
+      return;
+    }
     var endedAtSource = ele ? !!ele.ended : anyEnded();
     if (anyPlaying()) {
-      /* 'play'，或 'pause' 时另一个元素还在响（无缝交叉淡变） */
+      /* 'pause' 时另一个元素还在响（无缝交叉淡变） */
       expanded = true; guardUntil = 0; continuationUntil = 0;
     } else if (guardActive() || endedAtSource) {
       /* 两种「不是用户暂停」的 pause，都保持不动（需求 3）：
@@ -131,23 +146,55 @@
     };
   }
 
+  /* 把媒体事件监听绑到一组 player 上。用 WeakSet 记录已绑过的元素，
+     保证同一个元素重复调用不会叠加监听（叠加会导致一次事件算多遍）。
+     ⚠️ 元素被替换（spatial3dReplaceMediaElement 会用全新 <audio> 顶掉旧的）
+        必须调用 rebindPlayers 重绑，否则新元素的 play/pause 永远没人听，
+        专辑图会卡在某个状态不再随播放变化（用户报障之一）。 */
+  var boundPlayers = (typeof WeakSet === 'function') ? new WeakSet() : null;
+  var boundFallback = [];
+
+  function isBound(p) {
+    if (boundPlayers) return boundPlayers.has(p);
+    return boundFallback.indexOf(p) >= 0;
+  }
+  function markBound(p) {
+    if (boundPlayers) boundPlayers.add(p);
+    else if (boundFallback.indexOf(p) < 0) boundFallback.push(p);
+  }
+
+  function bindPlayer(p) {
+    if (!p || isBound(p)) return;
+    ['play', 'pause', 'ended'].forEach(function (type) {
+      p.addEventListener(type, function () { notifyMediaEvent(type, p); });
+    });
+    markBound(p);
+  }
+
+  /* 重新绑定媒体元素。用于媒体元素被整体替换之后。
+     传入新的 players 数组；旧元素的监听随旧元素一起被丢弃，不必解绑。 */
+  function rebindPlayers(nextPlayers) {
+    players = (nextPlayers || []).filter(Boolean);
+    players.forEach(bindPlayer);
+    /* 新元素若正在播放，状态应立刻反映为放大（否则切歌瞬间是缩小态）。 */
+    if (anyPlaying()) { expanded = true; guardUntil = 0; }
+    render();
+  }
+
   function init(opts) {
     cover = (opts && opts.cover) || null;
     players = ((opts && opts.players) || []).filter(Boolean);
     try { enabled = global.localStorage.getItem(STORE_KEY) !== 'false'; } catch (e) { enabled = true; }
     expanded = true;
     render();
-    players.forEach(function (p) {
-      ['play', 'pause', 'ended'].forEach(function (type) {
-        p.addEventListener(type, function () { notifyMediaEvent(type, p); });
-      });
-    });
+    players.forEach(bindPlayer);
   }
 
   /* init() 只由 js/main.js 显式调用（与 js/dynamic-bg.js 被 main.js 调用同款约定），
      脚本自身不做 bootstrap —— 这样单测可以注入假元素与假 media。 */
   global.HarmoniaCoverScale = {
     init: init,
+    rebindPlayers: rebindPlayers,
     notifyMediaEvent: notifyMediaEvent,
     notifyPlayRequest: notifyPlayRequest,
     notifyPlayRequestSettled: notifyPlayRequestSettled,

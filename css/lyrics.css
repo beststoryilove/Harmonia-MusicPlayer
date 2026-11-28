@@ -1,4 +1,4 @@
-.amll-lyrics-shell{height:100%;position:relative;overflow:hidden;-webkit-mask-image:linear-gradient(to bottom,transparent 0%,black 14%,black 86%,transparent 100%);mask-image:linear-gradient(to bottom,transparent 0%,black 14%,black 86%,transparent 100%)}.amll-player-host{position:relative;width:100%;height:100%;min-height:260px;z-index:2}.amll-player-host .amll-lyric-player,.amll-player-host .harmonia-amll-player{width:100% !important;height:100% !important;--amll-lp-color:rgba(255,255,255,0.96);--amll-lp-font-size:calc(clamp(24px,3.2vw,42px)*var(--lyrics-size-scale,1));--amll-lp-hover-bg-color:rgba(255,255,255,0.08);--amll-lp-line-width-aspect:0.92;--amll-lp-line-padding-x:0.65em;font-family:"SFPro-Semibold","PingFangSC-Semibold","SFPro-Regular","PingFangSC-Regular",-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;text-shadow:0 10px 34px rgba(0,0,0,0.28)}.amll-status{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;z-index:3;pointer-events:none;font-size:18px;font-weight:650;line-height:1.7;text-align:center;color:rgba(255,255,255,0.62);text-shadow:0 8px 24px rgba(0,0,0,0.32);transition:opacity .25s ease}.amll-status.hidden{opacity:0;visibility:hidden}.amll-status.error{color:var(--error-color)}body.mobile-lyrics-fullscreen .amll-player-host .amll-lyric-player,body.mobile-lyrics-fullscreen .amll-player-host .harmonia-amll-player{--amll-lp-font-size:calc(clamp(24px,7vw,46px)*var(--lyrics-size-scale,1));--amll-lp-line-width-aspect:1;--amll-lp-line-padding-x:0}body.lyrics-performance-mode .amll-player-host .amll-lyric-player,body.lyrics-performance-mode .amll-player-host .harmonia-amll-player{text-shadow:none !important;mix-blend-mode:normal}body.lyrics-renderer-legacy .amll-status{display:none !important}body.lyrics-renderer-legacy .amll-player-host{font-family:"SFPro-Semibold","PingFangSC-Semibold","SFPro-Regular","PingFangSC-Regular",-apple-system,'Segoe UI','Microsoft YaHei',sans-serif}.amll-player-host .item{cursor:pointer;transition:opacity .15s ease}.amll-player-host .item:hover{opacity:.65}/* Windows 风格加载转圈（歌词请求/引擎加载中） */
+.amll-lyrics-shell{height:100%;position:relative;overflow:hidden;-webkit-mask-image:linear-gradient(to bottom,transparent 0%,black 14%,black 86%,transparent 100%);mask-image:linear-gradient(to bottom,transparent 0%,black 14%,black 86%,transparent 100%)}.amll-player-host{position:relative;width:100%;height:100%;min-height:260px;z-index:2}.amll-player-host .amll-lyric-player,.amll-player-host .harmonia-amll-player{width:100% !important;height:100% !important;--amll-lp-color:rgba(255,255,255,0.96);--amll-lp-font-size:calc(clamp(24px,3.2vw,42px)*var(--lyrics-size-scale,1));--amll-lp-hover-bg-color:rgba(255,255,255,0.08);--amll-lp-line-width-aspect:0.92;--amll-lp-line-padding-x:0.65em;font-family:"SFPro-Semibold","PingFangSC-Semibold","SFPro-Regular","PingFangSC-Regular",-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;text-shadow:0 10px 34px rgba(0,0,0,0.28)}.amll-status{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;z-index:3;pointer-events:none;font-size:18px;font-weight:600;line-height:1.7;text-align:center;color:rgba(255,255,255,0.62);text-shadow:0 8px 24px rgba(0,0,0,0.32);transition:opacity .25s ease}.amll-status.hidden{opacity:0;visibility:hidden}.amll-status.error{color:var(--error-color)}body.mobile-lyrics-fullscreen .amll-player-host .amll-lyric-player,body.mobile-lyrics-fullscreen .amll-player-host .harmonia-amll-player{--amll-lp-font-size:calc(clamp(24px,7vw,46px)*var(--lyrics-size-scale,1));--amll-lp-line-width-aspect:1;--amll-lp-line-padding-x:0}body.lyrics-performance-mode .amll-player-host .amll-lyric-player,body.lyrics-performance-mode .amll-player-host .harmonia-amll-player{text-shadow:none !important;mix-blend-mode:normal}body.lyrics-renderer-legacy .amll-status{display:none !important}body.lyrics-renderer-legacy .amll-player-host{font-family:"SFPro-Semibold","PingFangSC-Semibold","SFPro-Regular","PingFangSC-Regular",-apple-system,'Segoe UI','Microsoft YaHei',sans-serif}.amll-player-host .item{cursor:pointer;transition:opacity .15s ease}.amll-player-host .item:hover{opacity:.65}/* Windows 风格加载转圈（歌词请求/引擎加载中） */
 .win-spinner {
     width: 28px;
     height: 28px;
@@ -16,15 +16,239 @@
    UI 置于 #rightcontent（歌词壳外）以避开 .lyricscontainer 的顶部/底部渐隐遮罩。 */
 #rightcontent{position:relative}
 .lyrics-size-ui{position:absolute;top:12px;right:18px;z-index:6}
-.lyrics-size-trigger{width:34px;height:34px;border:none;border-radius:50%;background:transparent;color:rgba(255,255,255,0.85);font-size:13px;font-weight:650;letter-spacing:.5px;cursor:pointer;opacity:.5;transition:opacity .25s ease,transform .2s ease}
+.lyrics-size-trigger{width:34px;height:34px;border:none;border-radius:50%;background:transparent;color:rgba(255,255,255,0.85);font-size:13px;font-weight:600;letter-spacing:.5px;cursor:pointer;opacity:.5;transition:opacity .25s ease,transform .2s ease}
 #rightcontent:hover .lyrics-size-trigger,.lyrics-size-trigger:focus-visible,.lyrics-size-trigger.active{opacity:1}
 .lyrics-size-trigger:hover{color:#fff}
 .lyrics-size-trigger:active{transform:scale(.92)}
 .lyrics-size-popover{position:absolute;top:42px;right:0;min-width:230px;padding:12px 14px 14px;border-radius:14px;background:var(--liquid-glass-bg-dark);border:var(--liquid-border-dark);box-shadow:0 12px 35px rgba(0,0,0,0.45),var(--glass-inner-glow);backdrop-filter:var(--liquid-blur) var(--liquid-saturate);-webkit-backdrop-filter:var(--liquid-blur) var(--liquid-saturate);opacity:0;visibility:hidden;transform:translateY(-6px);transition:opacity .22s ease,transform .22s ease,visibility .22s}
 .lyrics-size-popover.open{opacity:1;visibility:visible;transform:translateY(0)}
 .lyrics-size-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
-.lyrics-size-title{font-size:13px;font-weight:650;color:rgba(255,255,255,0.92)}
+.lyrics-size-title{font-size:13px;font-weight:600;color:rgba(255,255,255,0.92)}
 .lyrics-size-value{margin-left:auto;font-size:12px;font-weight:600;color:rgba(255,255,255,0.65);font-variant-numeric:tabular-nums}
 .lyrics-size-reset{border:none;background:transparent;color:rgba(255,255,255,0.65);font-size:13px;cursor:pointer;padding:4px 6px;border-radius:8px;transition:color .2s ease,background .2s ease}
 .lyrics-size-reset:hover{color:#fff;background:rgba(255,255,255,0.1)}
 .lyrics-size-slider{width:100%;height:22px;cursor:pointer;accent-color:var(--accent-color,#007aff)}
+
+/* ── 歌词翻译小窗（右下角翻译按钮，2026-11-28）─────────────────────────────
+   锚点：.lyrics-controls-bar 在 player.css 里是 position:fixed，本身就是包含块，
+   故这里用 bottom:calc(100% + Npx) 让浮层贴在栏体正上方；虚线各断点对栏体 bottom
+   的覆盖（fab-island.css 104px/92px、responsive.css）因此不必复刻到浮层上。
+   视觉与「歌词大小」浮层（.lyrics-size-popover）保持同一套玻璃材质，避免出现
+   两种不同的浮层质感。 */
+.lyrics-tr-panel {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 10px);
+    min-width: 208px;
+    max-width: min(74vw, 268px);
+    padding: 12px 14px 13px;
+    border-radius: 14px;
+    background: var(--liquid-glass-bg-dark);
+    border: var(--liquid-border-dark);
+    box-shadow: 0 12px 35px rgba(0, 0, 0, 0.45), var(--glass-inner-glow);
+    backdrop-filter: var(--liquid-blur) var(--liquid-saturate);
+    -webkit-backdrop-filter: var(--liquid-blur) var(--liquid-saturate);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(6px) scale(0.98);
+    transform-origin: 100% 100%;
+    transition: opacity .18s ease, transform .18s ease, visibility .18s;
+}
+.lyrics-tr-panel.open { opacity: 1; visibility: visible; pointer-events: auto; transform: translateY(0) scale(1); }
+
+.lyrics-tr-head {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .3px;
+    color: rgba(255, 255, 255, 0.62);
+    margin-bottom: 8px;
+}
+
+/* 行：左标签 + 右侧开关。settings.css 的 .switch 是 56×30 的大号控件，
+   这里等比缩到 40×22 并去掉它的 margin-right（行内由 flex 负责间距）。 */
+.lyrics-tr-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 3px 0;
+    cursor: pointer;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.92);
+    user-select: none;
+}
+.lyrics-tr-row[hidden] { display: none !important; }
+.lyrics-tr-name { flex: 1 1 auto; white-space: nowrap; }
+.lyrics-tr-row .switch {
+    position: relative;
+    display: inline-block;
+    width: 40px;
+    height: 22px;
+    margin-right: 0;
+    flex: 0 0 auto;
+}
+.lyrics-tr-row .switch input {
+    position: absolute;
+    width: 1px; height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+    opacity: 0;
+}
+.lyrics-tr-row .slider {
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    transition: background .21s ease, border-color .21s ease;
+}
+.lyrics-tr-row .slider::before {
+    content: '';
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    transition: transform .21s cubic-bezier(0.23, 1, 0.32, 1);
+}
+.lyrics-tr-row .switch input:checked + .slider {
+    background: var(--primary-color, #007aff);
+    border-color: transparent;
+}
+.lyrics-tr-row .switch input:checked + .slider::before { transform: translateX(18px); }
+.lyrics-tr-row .switch input:focus-visible + .slider {
+    outline: 2px solid rgba(255, 255, 255, 0.6);
+    outline-offset: 2px;
+}
+
+/* 语言列表：单选，最多展开后整块可滚动（12 语 TTML 实测高度约 320px，
+   超过视口时不能把浮层顶出屏幕）。 */
+.lyrics-tr-langs {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    margin: 4px 0 6px;
+    padding: 4px 2px 4px 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    max-height: 178px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.lyrics-tr-langs[hidden] { display: none !important; }
+.lyrics-tr-lang {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 6px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    color: rgba(255, 255, 255, 0.78);
+    cursor: pointer;
+    transition: background .15s ease, color .15s ease;
+}
+.lyrics-tr-lang:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.lyrics-tr-lang input {
+    margin: 0;
+    accent-color: var(--primary-color, #007aff);
+    flex: 0 0 auto;
+}
+.lyrics-tr-lang span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lyrics-tr-lang:has(input:checked) { color: #fff; font-weight: 600; }
+
+.lyrics-tr-empty {
+    font-size: 12px;
+    line-height: 1.6;
+    color: rgba(255, 255, 255, 0.55);
+}
+.lyrics-tr-empty[hidden] { display: none !important; }
+
+/* 按钮显隐：既无译文也无罗马音时整体隐藏（JS 同时设 hidden 属性，
+   这里 !important 是为了压过 fab-island.css 里对 .lyrics-ctrl-btn 的定位类规则）。 */
+.lyrics-ctrl-btn.is-hidden { display: none !important; }
+/* 小窗展开时按钮保持高亮，指示「浮层由它打开」 */
+.lyrics-ctrl-btn.is-active { color: rgba(255, 255, 255, 0.95); }
+
+
+/* ── 「歌词」三步向导 ─────────────────────────────────────────────
+   尺寸策略沿用旧确认弹窗（min(92vw,560px)）；本段是文件里唯一的多行区。
+   类名与 main.html 的 #lyricsPanel* 结构一一对应。 */
+.lyrics-panel-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;z-index:2101;opacity:0;visibility:hidden;transition:opacity .3s ease,visibility .3s ease;padding:20px}
+.lyrics-panel-overlay.active{opacity:1;visibility:visible}
+.lyrics-panel{width:min(92vw,560px);max-height:min(86vh,720px);display:flex;flex-direction:column;background:var(--liquid-glass-bg-dark);backdrop-filter:var(--liquid-blur) var(--liquid-saturate);-webkit-backdrop-filter:var(--liquid-blur) var(--liquid-saturate);border:var(--liquid-border-dark);border-radius:28px;padding:24px;box-shadow:var(--glass-depth-shadow),var(--glass-inner-glow);transform:translateY(20px);transition:transform .3s ease;color:var(--text-dark);box-sizing:border-box}
+.lyrics-panel-overlay.active .lyrics-panel{transform:translateY(0)}
+.lyrics-panel-head{display:flex;align-items:center;gap:12px;margin-bottom:10px;flex-shrink:0}
+.lyrics-panel-title{font-size:22px;font-weight:700;color:var(--primary-color)}
+.lyrics-panel-close{margin-left:auto;width:32px;height:32px;border:none;border-radius:50%;background:rgba(255,255,255,0.08);color:var(--text-dark);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:13px;transition:background .2s ease}
+.lyrics-panel-close:hover{background:rgba(255,255,255,0.16)}
+.lyrics-panel-song{font-size:13px;color:rgba(255,255,255,0.55);margin-bottom:12px;flex-shrink:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;-webkit-user-select:text;user-select:text}
+.lyrics-panel-steps{display:flex;gap:8px;margin-bottom:10px;flex-shrink:0}
+.lyrics-panel-step{font-size:11px;font-weight:600;padding:3px 10px;border-radius:999px;background:rgba(255,255,255,0.06);color:rgba(255,255,255,0.35);transition:background .2s ease,color .2s ease}
+.lyrics-panel-step.active{background:rgba(255,45,85,0.22);color:#fff}
+.lyrics-panel-step.done{background:rgba(255,255,255,0.10);color:rgba(255,255,255,0.72)}
+.lyrics-panel-status{font-size:13px;line-height:1.7;min-height:22px;margin-bottom:12px;flex-shrink:0;color:rgba(255,255,255,0.72);-webkit-user-select:text;user-select:text}
+.lyrics-panel-status.busy{color:rgba(255,255,255,0.85)}
+.lyrics-panel-status.ok{color:var(--success-color)}
+.lyrics-panel-status.error{color:var(--error-color)}
+.lyrics-panel-body{flex:1;min-height:60px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;margin-bottom:14px}
+.lyrics-panel-candidate{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:none;border-radius:14px;background:rgba(255,255,255,0.05);color:var(--text-dark);padding:11px 13px;margin-bottom:8px;cursor:pointer;font-family:inherit;transition:background .18s ease,transform .12s ease}
+.lyrics-panel-candidate:hover{background:rgba(255,255,255,0.1)}
+.lyrics-panel-candidate:active{transform:scale(.985)}
+.lyrics-panel-candidate.selected{background:rgba(255,45,85,0.2)}
+.lyrics-panel-candidate.pending{opacity:.7;cursor:progress}
+.lyrics-panel-cand-main{flex:1;min-width:0}
+.lyrics-panel-cand-title{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.lyrics-panel-cand-meta{font-size:12px;color:rgba(255,255,255,0.45);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.lyrics-panel-badge{flex-shrink:0;font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.lyrics-panel-badge.hit{background:rgba(48,209,88,0.18);color:var(--success-color)}
+.lyrics-panel-badge.miss{background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.42)}
+.lyrics-panel-badge.unknown{background:rgba(255,214,10,0.16);color:#ffd60a}
+.lyrics-panel-badge.pending{background:rgba(255,255,255,0.06);color:rgba(255,255,255,0.35)}
+.lyrics-panel-tag{flex-shrink:0;font-size:10px;font-weight:600;padding:2px 7px;border-radius:6px;background:rgba(255,255,255,0.09);color:rgba(255,255,255,0.5)}
+.lyrics-panel-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;flex-shrink:0}
+.lyrics-panel-empty{font-size:13px;color:rgba(255,255,255,0.4);padding:18px 4px;text-align:center}
+@media (max-width:768px){
+  .lyrics-panel{padding:20px;border-radius:24px;max-height:88vh}
+  .lyrics-panel-title{font-size:20px}
+  .lyrics-panel-candidate{padding:10px 11px}
+}
+
+/* ── 面板内「过滤规则」折叠区 ─────────────────────────────────────
+   与歌词请求同窗：用户发现元数据没过滤干净时就地补规则。
+   折叠态只占一行，展开后才露文本框，不挤压候选列表。 */
+.lyrics-panel-filter{flex-shrink:0;border-top:1px solid rgba(255,255,255,0.08);margin-bottom:10px;padding-top:8px}
+.lyrics-panel-filter-head{display:flex;align-items:center;gap:8px;width:100%;border:none;background:transparent;color:rgba(255,255,255,0.62);font-family:inherit;font-size:12px;font-weight:600;padding:6px 2px;cursor:pointer;text-align:left;transition:color .2s ease}
+.lyrics-panel-filter-head:hover{color:rgba(255,255,255,0.9)}
+.lyrics-panel-filter-head>i:first-child{font-size:11px;opacity:.75}
+.lyrics-panel-filter-hint{margin-left:auto;font-weight:400;font-size:11px;color:rgba(255,255,255,0.38);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%}
+.lyrics-panel-filter-chevron{font-size:10px;opacity:.5;transition:transform .22s ease;flex-shrink:0}
+.lyrics-panel-filter.open .lyrics-panel-filter-chevron{transform:rotate(180deg)}
+.lyrics-panel-filter-body{padding-top:8px}
+.lyrics-panel-filter-body[hidden]{display:none}
+.lyrics-panel-filter-body .ios-input{font-size:12px;line-height:1.6;font-family:inherit;resize:vertical;min-height:76px}
+.lyrics-panel-filter-preview{font-size:11px;line-height:1.6;color:rgba(255,255,255,0.45);margin-top:8px;-webkit-user-select:text;user-select:text;word-break:break-word}
+.lyrics-panel-filter-preview.has-hit{color:rgba(255,255,255,0.72)}
+.lyrics-panel-filter-preview.has-error{color:var(--error-color)}
+
+/* ── 过滤规则：可点击的歌词行列表 ───────────────────────────────── */
+.lyrics-panel-filter-lines{max-height:210px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;margin-bottom:8px;border:1px solid rgba(255,255,255,0.07);border-radius:12px;padding:4px}
+.lyrics-panel-filter-empty{font-size:12px;color:rgba(255,255,255,0.35);padding:14px 8px;text-align:center}
+.lyrics-panel-filter-line{display:flex;align-items:center;gap:8px;width:100%;border:none;background:transparent;color:rgba(255,255,255,0.82);font-family:inherit;font-size:12px;line-height:1.5;text-align:left;padding:7px 9px;border-radius:8px;cursor:pointer;transition:background .16s ease,opacity .16s ease}
+.lyrics-panel-filter-line:hover{background:rgba(255,255,255,0.07)}
+.lyrics-panel-filter-line>i{font-size:11px;flex-shrink:0;opacity:.55;width:13px}
+.lyrics-panel-filter-line.removed{opacity:.42;text-decoration:line-through}
+.lyrics-panel-filter-line.removed>i{opacity:1;color:var(--success-color)}
+.lyrics-panel-filter-text{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lyrics-panel-filter-count{flex-shrink:0;font-size:10px;font-weight:600;padding:1px 6px;border-radius:6px;background:rgba(255,255,255,0.1);color:rgba(255,255,255,0.55)}
+.lyrics-panel-filter-line.removed .lyrics-panel-filter-count{background:rgba(48,209,88,0.18);color:var(--success-color)}
+.lyrics-panel-filter-advanced{margin-bottom:8px}
+.lyrics-panel-filter-advanced>summary{font-size:11px;color:rgba(255,255,255,0.42);cursor:pointer;padding:4px 2px;list-style:none;user-select:none}
+.lyrics-panel-filter-advanced>summary::-webkit-details-marker{display:none}
+.lyrics-panel-filter-advanced>summary::before{content:'›';display:inline-block;margin-right:6px;transition:transform .2s ease}
+.lyrics-panel-filter-advanced[open]>summary::before{transform:rotate(90deg)}
+.lyrics-panel-filter-advanced>summary:hover{color:rgba(255,255,255,0.7)}
+.lyrics-panel-filter-advanced[open]>summary{margin-bottom:6px}

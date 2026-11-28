@@ -9,8 +9,14 @@
 (function () {
   'use strict';
 
-  const MIN_SHOW_MS = 1100;  // 开屏最短完整展示时长（就绪更早时等待到该时刻才开始淡出）
-  const TIMEOUT_MS = 8000;   // 兜底超时：网络异常/初始化卡死时强制进入退出流程
+  const MIN_SHOW_MS = 300;  // 开屏最短完整展示时长
+  /* N2（性能）: 原 1100ms 是人为下限——即使全部就绪也要压满 1.1s+0.5s 淡出，感知启动 >=1.6s。
+     降到 300ms 保留「避免一闪而过」的底，就绪慢时不受影响。暖启动感知启动约 -0.9~-1.1s。 */
+  /* 兜底超时：网络异常/初始化卡死时强制进入退出流程。
+     审查报告 E2：原值 8000ms 过长——它是「启动期 fetch 挂起」时唯一的出路，
+     用户要盯着 84~97% 卡 8 秒。配合 FETCH_GRACE_MS(1200ms) 的宽限期门控，
+     正常路径不再依赖它，故收紧到 4000ms：异常场景也在 4s 内进入退出流程。 */
+  const TIMEOUT_MS = 4000;
   const READY_EASE = 0.18;   // 就绪后进度补满的每帧缓动系数
   const CREEP_EASE = 0.06;   // 未就绪时进度爬升的每帧缓动系数
   const LEAVE_FALLBACK_MS = 700; // 淡出兜底移除时间（略大于 CSS transition 0.5s）
@@ -62,9 +68,20 @@
       window.setTimeout(removeSplashRoot, LEAVE_FALLBACK_MS);
     }
 
-    // 加载完毕 = 初始化完成 且 页面静态资源加载完 且 启动期 fetch 全部返回；齐备才进入补满→淡出流程
+    /* 加载完毕判定（N3 / 审查报告 E2）：
+       原条件 = 初始化完成 且 load 完成 且 **启动期 fetch 全部返回**。
+       实测缺陷：启动背景图/封面等**非关键**请求一旦挂起或 CORS 失败重试，
+       bootFetchesPending 长期不为 0，开屏卡在 84~97% 直到 8s 兜底超时才放行
+       —— 开屏的职责是遮白屏，不该等配件请求。
+       现策略：主判据改为「初始化完成 且 load 完成」；启动期 fetch 仅作为
+       **有上限的优化**（最多再等 FETCH_GRACE_MS），超时即放行。 */
+    const FETCH_GRACE_MS = 1200;   // 为启动期非关键请求预留的最长等待
+    let fetchGraceExpired = false;
     function maybeReady() {
-      if (!leaving && !readyAt && initDone && loadDone && bootFetchesPending === 0) readyAt = now();
+      if (leaving || readyAt) return;
+      const staticReady = initDone && loadDone;
+      /* 静态资源与初始化齐备，且（没有在途启动请求 或 宽限期已过）→ 就绪 */
+      if (staticReady && (bootFetchesPending === 0 || fetchGraceExpired)) readyAt = now();
     }
 
     // 启动期 fetch 门控：load 完成前发起的请求计入在途，全部返回（含失败）才满足加载完毕。
@@ -115,6 +132,16 @@
       }, { once: true });
     }
 
+    /* 启动期 fetch 宽限期：到点后不再等非关键请求，避免卡在 84~97%（报告 E2）。
+       若此时静态资源仍未就绪，maybeReady 也不会提前放行，安全性不受影响。 */
+    window.setTimeout(() => {
+      fetchGraceExpired = true;
+      maybeReady();
+    }, FETCH_GRACE_MS);
+
+    /* 兜底超时：保留原有语义（网络异常/初始化卡死时强制进入退出流程），
+       但从 TIMEOUT_MS(8s) 收紧到 4s —— 配合上面的宽限期，
+       正常网络下开屏在 ~1.5s 内退场，异常时才用到兜底。 */
     window.setTimeout(() => {
       if (!leaving && !readyAt) {
         initDone = true;

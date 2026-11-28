@@ -23,13 +23,18 @@
       仍是 hidden，浏览器会拒绝给 visibility:hidden 的元素.focus()，
       焦点静默落回 body（实测 headless Chrome：立即聚焦与等一帧聚焦都失败）。
       故：关闭时延迟到淡出结束再切 hidden，打开时立即切 visible。 */
-.dialog{position:fixed;inset:0;z-index:2001;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;background:rgba(0,0,0,.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);opacity:0;visibility:hidden;transition:opacity .22s ease,visibility 0s linear .22s}
+/* 层级：模态底座必须高于灵动岛(2102)与底部 FAB 栏(2100)，
+   否则面板打开时灵动岛会压在标题栏上（UI设计审查报告 L1/R2 实测可见 bug）。
+   取值 2210 —— 同时满足 image-viewer.test.js 的契约：灯箱 2200 低于分享卡 3000，
+   且本值不参与该契约（契约只比较 .iv-root / .player-content-overlay / .poster-modal-overlay）。 */
+.dialog{position:fixed;inset:0;z-index:var(--z-dialog, 2210);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;background:rgba(0,0,0,.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);opacity:0;visibility:hidden;transition:opacity .22s ease,visibility 0s linear .22s}
 .dialog.active{opacity:1;visibility:visible;transition:opacity .22s ease,visibility 0s linear 0s}
 /* —— 面板层 —— */
 .dialog__surface{box-sizing:border-box;min-width:0;min-height:0;opacity:0;transform:translateY(12px) scale(.98);transition:transform .22s ease,opacity .22s ease}
 .dialog.active .dialog__surface{opacity:1;transform:translateY(0) scale(1)}
-/* 设置遮罩层级（与 .dialog 同级，单独保留一份便于层级契约被直接断言） */
-.settings-modal-overlay{z-index:2001}
+/* 设置遮罩层级（与 .dialog 同级，单独保留一份便于层级契约被直接断言）
+   2210 与 .dialog 一致：必须高于灵动岛 2102 / FAB 2100（审查报告 L1/R2）。 */
+.settings-modal-overlay{z-index:var(--z-dialog, 2210)}
 /* 窗口打开期间锁定 body 滚动（由 dialog-manager.js 挂/摘 body.dialog-open） */
 body.dialog-open{overflow:hidden}
 

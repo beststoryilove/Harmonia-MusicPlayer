@@ -1,9 +1,167 @@
-*{margin:0;padding:0;box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}html{overflow-x:hidden;max-width:100vw}body{overflow-x:hidden;touch-action:pan-y;overscroll-behavior-x:none}.lyrics,.lyrics>.item,.now-playing-title,.now-playing-artist,.island-result-title,.island-result-artist,.sidebar-item-title,.sidebar-item-artist,.collapsed-text,.island-welcome,.lyrics-rerequest-copy,.settings-option-label,.item-label,.item-desc{-webkit-user-select:text;user-select:text}:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px;border-radius:4px}button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}button:focus:not(:focus-visible),input:focus:not(:focus-visible),select:focus:not(:focus-visible){outline:none}/* 问题3：移动端触摸点击后残留「蓝框」：触摸聚焦命中 :focus-visible（部分 WebView 触摸也命中）
+*{margin:0;padding:0;box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}html{overflow-x:hidden;max-width:100vw}body{overflow-x:hidden;touch-action:pan-y;overscroll-behavior-x:none}.lyrics,.lyrics>.item,.now-playing-title,.now-playing-artist,.island-result-title,.island-result-artist,.sidebar-item-title,.sidebar-item-artist,.collapsed-text,.island-welcome,.lyrics-panel-status,.settings-option-label,.item-label,.item-desc{-webkit-user-select:text;user-select:text}:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px;border-radius:4px}button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}button:focus:not(:focus-visible),input:focus:not(:focus-visible),select:focus:not(:focus-visible){outline:none}/* 问题3：移动端触摸点击后残留「蓝框」：触摸聚焦命中 :focus-visible（部分 WebView 触摸也命中）
    加上 Android 默认 tap-highlight 叠加所致。触摸/粗指针环境下关闭焦点描边与系统高亮；
    键盘导航（桌面 Tab）不受影响——media query 仅在 coarse pointer 生效。 */
-@media (pointer:coarse){*:focus-visible{outline:none}button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:none}}@keyframes btn-press{0%{transform:scale(1)}50%{transform:scale(0.95)}100%{transform:scale(1)}}.control-button:active,.play-button:active,.play-mode-btn:active,.fab-item:active,.menu-toggle:active,.settings-toggle:active,.lyrics-ctrl-btn:active,.sidebar-action-btn:active,.island-result-action:active{animation:btn-press 0.15s ease-out}@supports(padding:env(safe-area-inset-bottom)){.sidebar{padding-bottom:env(safe-area-inset-bottom)}}body{font-family:"SFPro-Regular","PingFangSC-Regular",-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;min-height:100vh;background:var(--bg-dark);color:var(--text-dark);position:relative;overflow:hidden;transition:background var(--transition-speed) ease,color var(--transition-speed) ease;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:geometricPrecision}.liquid-glass{background:var(--liquid-glass-bg-dark) !important;backdrop-filter:var(--liquid-blur) var(--liquid-saturate) !important;-webkit-backdrop-filter:var(--liquid-blur) var(--liquid-saturate) !important;border:var(--liquid-border-dark) !important;box-shadow:var(--glass-depth-shadow),var(--glass-inner-glow) !important;position:relative;overflow:hidden;border-radius:var(--border-radius-liquid) !important}.liquid-glass::before{content:'';position:absolute;inset:0;background:var(--glass-highlight) !important;pointer-events:none;z-index:1;mix-blend-mode:soft-light;opacity:0.55}.am-background{position:fixed;top:0;left:0;width:100%;height:100%;z-index:-1;background-color:var(--bg-dark);transition:background-color var(--transition-speed) ease,filter 0.5s ease;will-change:background-image}.am-background{image-rendering:auto}
+/* ── 触屏 / 粗指针修正（UI设计审查报告 A1 + A2）─────────────────────
+   A1「幽灵悬停」：全站 109 处 :hover 未加媒体查询守卫。触屏 tap 会先命中
+     :hover 并在松手后**保持**，出现样式黏住。这里统一中和：粗指针下取消
+     :hover 的位移/缩放类视觉（颜色类保留，因为颜色黏住不明显且不影响布局）。
+   A2 焦点可见性：原实现直接 outline:none，把「外接键盘 + 触屏」用户
+     （iPad + Magic Keyboard / 安卓外接键盘）的焦点可见性彻底砍掉。
+     改为：保留 :focus-visible 描边，只去掉系统 tap-highlight 与鼠标态焦点环。 */
+@media (pointer:coarse){
+  button:focus:not(:focus-visible),
+  input:focus:not(:focus-visible),
+  select:focus:not(:focus-visible),
+  a:focus:not(:focus-visible){outline:none}
+  /* 键盘导航（外接键盘）仍保留可见焦点环；触摸点击不触发 :focus-visible */
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  a:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
+  /* 中和 hover 引起的位移/缩放（触屏上应只由 :active 表达按压） */
+  .control-button:hover,
+  .play-button:hover,
+  .play-mode-btn:hover,
+  .fab-item:hover,
+  .menu-toggle:hover,
+  .settings-toggle:hover,
+  .lyrics-ctrl-btn:hover,
+  .sidebar-action-btn:hover,
+  .island-result-action:hover,
+  .sidebar-item:hover,
+  .sidebar-tab:hover,
+  .sidebar-close:hover,
+  .settings-tab:hover,
+  .nav-item:hover,
+  .discovery-tab:hover{transform:none !important}
+}/* 按压反馈（UI设计审查报告 M2）
+   原实现：@keyframes btn-press 从 scale(1)→0.95→1，每次 :active 都从头重播。
+   问题：关键帧不可中断 —— 快速连点时缩放被硬切回起点，出现「回弹闪烁」；
+   且播放按钮是全应用点击频率最高的控件，体感损失最直接。
+   现实现：transition + :active 目标态。可被中途重定向，松手即自然回弹。
+   时长/曲线走 token（--duration-press / --ease-out）。 */
+.control-btn,.btn-play,.btn-skip,.btn-small,.island-result-action,.sidebar-action-btn,.control-button,.play-button,.play-mode-btn,.fab-item,.menu-toggle,.settings-toggle,.lyrics-ctrl-btn{transition:transform var(--duration-press,120ms) var(--ease-out,cubic-bezier(0.23,1,0.32,1))}
+.control-btn:active,.btn-play:active,.btn-skip:active,.btn-small:active,.island-result-action:active,.sidebar-action-btn:active,.control-button:active,.play-button:active,.play-mode-btn:active,.fab-item:active,.menu-toggle:active,.settings-toggle:active,.lyrics-ctrl-btn:active{transform:scale(0.95)}
+@media (prefers-reduced-motion: reduce){
+  .control-button:active,.play-button:active,.play-mode-btn:active,.fab-item:active,.menu-toggle:active,.settings-toggle:active,.lyrics-ctrl-btn:active,.sidebar-action-btn:active,.island-result-action:active{transform:none}
+}@supports(padding:env(safe-area-inset-bottom)){.sidebar{padding-bottom:env(safe-area-inset-bottom)}}body{font-family:"SFPro-Regular","PingFangSC-Regular",-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;min-height:100vh;background:var(--bg-dark);color:var(--text-dark);position:relative;overflow:hidden;transition:background var(--transition-speed) ease,color var(--transition-speed) ease;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:geometricPrecision}.liquid-glass{background:var(--liquid-glass-bg-dark) !important;backdrop-filter:var(--liquid-blur) var(--liquid-saturate) !important;-webkit-backdrop-filter:var(--liquid-blur) var(--liquid-saturate) !important;border:var(--liquid-border-dark) !important;box-shadow:var(--glass-depth-shadow),var(--glass-inner-glow) !important;position:relative;overflow:hidden;border-radius:var(--border-radius-liquid) !important}.liquid-glass::before{content:'';position:absolute;inset:0;background:var(--glass-highlight) !important;pointer-events:none;z-index:1;mix-blend-mode:soft-light;opacity:0.55}.am-background{position:fixed;top:0;left:0;width:100%;height:100%;z-index:-1;background-color:var(--bg-dark);transition:background-color var(--transition-speed) ease,filter 0.5s ease}.am-background{image-rendering:auto}
 .am-background.has-art{background-size:cover !important;background-position:center !important;background-repeat:no-repeat !important;filter:blur(30px) brightness(0.6) !important}.am-background::after{content:'';position:absolute;top:0;left:0;width:100%;height:100%;background-color:rgba(0,0,0,0.3);pointer-events:none;transition:background-color var(--transition-speed) ease}::-webkit-scrollbar{width:8px}::-webkit-scrollbar-track{background:rgba(255,255,255,0.05);border-radius:10px}::-webkit-scrollbar-thumb{background:rgba(160,160,160,0.5);border-radius:10px;border:2px solid rgba(0,0,0,0.2)}.dynamic-island{position:fixed;top:20px;left:50%;transform:translateX(-50%);background:var(--liquid-glass-bg-dark) !important;backdrop-filter:var(--liquid-blur) var(--liquid-saturate) !important;-webkit-backdrop-filter:var(--liquid-blur) var(--liquid-saturate) !important;border:var(--liquid-border-dark) !important;border-radius:50px;display:flex;align-items:center;justify-content:center;overflow:hidden;transition:width 0.55s cubic-bezier(0.34,1.28,0.64,1),height 0.55s cubic-bezier(0.34,1.28,0.64,1),border-radius 0.55s cubic-bezier(0.34,1.28,0.64,1),padding 0.55s cubic-bezier(0.34,1.28,0.64,1);z-index:2102;cursor:pointer;user-select:none;width:var(--dynamic-island-collapsed-width,180px);height:40px;padding:0;box-shadow:var(--glass-depth-shadow),var(--glass-inner-glow) !important}.dynamic-island.expanded{width:540px;height:480px;border-radius:52px;padding:22px 26px;align-items:flex-start;cursor:default;background:var(--liquid-glass-bg-dark) !important;box-shadow:var(--glass-depth-shadow),var(--glass-inner-glow) !important;transition:width 0.55s cubic-bezier(0.34,1.28,0.64,1),height 0.55s cubic-bezier(0.34,1.28,0.64,1),border-radius 0.55s cubic-bezier(0.34,1.28,0.64,1),padding 0.55s cubic-bezier(0.34,1.28,0.64,1)}
 .island-collapsed{transition:opacity 0.2s ease,transform 0.2s ease}
 .island-expanded{position:absolute;inset:0;opacity:0;transform:translateY(8px);transition:opacity 0.3s ease 0.1s,transform 0.3s ease 0.1s;pointer-events:none}
 .dynamic-island.expanded .island-collapsed{opacity:0;transform:translateY(-4px);pointer-events:none}
 .dynamic-island.expanded .island-expanded{opacity:1;transform:translateY(0);pointer-events:auto}.island-suppress-focus{outline:none !important;box-shadow:none !important;border-color:inherit !important}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Font Awesome 全局兜底（UI设计审查报告 E1）
+   ───────────────────────────────────────────────────────────────────────
+   背景：全站图标依赖 cdnjs 单点。此前 `.no-fa` 兜底规则**只写在 fab-island.css**，
+   只覆盖底部栏 —— 一旦 CDN 不通，底部栏被修好、其余图标照样塌成方框，
+   整屏读作「坏掉的网页」。这里把兜底提升到全站。
+   触发：js/fab-island.js 的 detectFontAwesome() 在判定图标不可用时，
+   给 <html> 加 .no-fa。
+   ═══════════════════════════════════════════════════════════════════════ */
+html.no-fa i.fas,
+html.no-fa i.far,
+html.no-fa i.fab,
+html.no-fa i.fa {
+  /* 空盒不占位：避免塌成 0×0 后把相邻文字挤出布局 */
+  display: none !important;
+}
+/* 图标专属按钮在无图标时至少留下可读符号，避免「空白可点区」。
+   ⚠️ 不要用 content: attr(aria-label) —— aria-label 是整句
+   （如「切换翻译和罗马音显示」），塞进 36px 圆钮会溢出成多行文字块，
+   实测会把歌词控制栏撑成两行乱码堆叠。只补一个简短符号。 */
+html.no-fa .lyrics-ctrl-btn::after {
+  content: '·';
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.7;
+}
+/* 关闭类按钮补一个 ✕ 符号（语义明确、不随语言变化、不会溢出） */
+html.no-fa .modal-close::after,
+html.no-fa .settings-close-btn::after,
+html.no-fa .sidebar-close::after { content: '✕'; font-size: 16px; line-height: 1; }
+/* 搜索按钮是圆形图标钮，补放大镜符号即可 */
+html.no-fa .dynamic-island .island-search-btn::after { content: '⌕'; font-size: 15px; line-height: 1; }
+/* ═══════════════════════════════════════════════════════════════════════
+   触控命中区扩充（UI设计审查报告 A3）
+   ───────────────────────────────────────────────────────────────────────
+   Apple HIG 的 44pt 是**命中区**下限，不是视觉尺寸。这些控件视觉上必须小巧
+   （歌词栏图标、搜索清空、拖拽手柄），但直接用 20~36px 会显著提高误触率。
+   做法：保持视觉尺寸不变，用透明 ::after 把可点区域扩到 ≥44×44。
+   注意：仅对已有的 position 上下文生效，故统一给宿主 position:relative。
+   ═══════════════════════════════════════════════════════════════════════ */
+.lyrics-ctrl-btn,
+.sidebar-close,
+.sidebar-search-clear,
+.drag-handle { position: relative; }
+
+/* 扩到 44×44：以元素中心为基准向外补足 */
+/* 说明：歌词控制栏按钮实测水平间距仅 8px（36px 按钮 + 8px gap）。
+   若各向外扩到 44px，相邻命中区会重叠 8px → 误触反而增加。
+   故这里取 40×40（各向外 2px，正好吃满 8px gap 的一半而不重叠），
+   仍是 36→40 的可观提升；垂直方向无相邻元素，可安全取 44。 */
+.lyrics-ctrl-btn::after,
+.sidebar-close::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, 40px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+  background: transparent;
+  pointer-events: auto;
+}
+/* 搜索清空按钮四周无紧邻可点元素，可安全扩到 44×44 */
+.sidebar-search-clear::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+  background: transparent;
+  pointer-events: auto;
+}
+/* 拖拽手柄是长条形，只需补高 */
+.drag-handle::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, 32px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+  background: transparent;
+  pointer-events: auto;
+}
+/* ═══════════════════════════════════════════════════════════════════════
+   材质三档分级落地（UI设计审查报告 L3）
+   ───────────────────────────────────────────────────────────────────────
+   目标：让「更大的表面读作更厚」可被感知 —— Apple 的材质语言核心。
+   当前 86 处 backdrop-filter 各自写 blur，大面板与小 chip 数值接近，
+   层级读不出来。这里把三档 token **实际挂到关键表面**上。
+   实现要点：用 :where() 把特异性压到 0，避免压过组件自身的既有设定
+   （尤其不触碰带 !important 的 .liquid-glass 规则，防止旧代码失效）。
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── thick：模态框 / 全屏覆盖层（最大表面，最厚材质 + 最深阴影）── */
+/* ⚠️ 必须带 !important：这些表面同时带 .liquid-glass，而 .liquid-glass 用
+   !important 强制 regular 档（blur 42px）。不带 !important 的规则一律被它压过
+   （实测 :where()/:is() 均无效）。这是报告 L2「!important 压死材质差异化」的
+   真实体现 —— 此处不改 .liquid-glass 本身（风险高），而是用同权重规则让
+   **大表面**覆盖为 thick 档，从而恢复「越大越厚」的层级线索。 */
+:is(.dialog__surface, .settings-container, .discovery-modal, .mv-modal-content, .poster-modal-surface) {
+  -webkit-backdrop-filter: var(--material-thick-blur) !important;
+  backdrop-filter: var(--material-thick-blur) !important;
+  box-shadow: var(--material-thick-shadow) !important;
+}
+
+/* ── thin：小表面（chip / tooltip / 小徽标）────────────────────────
+   注意：只在「没有其它材质规则」的小元素上生效，避免过度统一。 */
+:where(.island-hot-chip, .sidebar-tab, .settings-tab, .theme-pill, .chip) {
+  -webkit-backdrop-filter: var(--material-thin-blur);
+  backdrop-filter: var(--material-thin-blur);
+}

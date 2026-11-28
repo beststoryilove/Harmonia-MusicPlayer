@@ -130,7 +130,7 @@
      xBand 取「圆角处环带的最大横向延伸」与 bezel 的较大者，
      圆角实际延伸 = r − √((r−bezel)² − v²)（v 为该行到圆角圆心的纵向距离）。
      取超集 + 内层仍用原来的精确判据 dIn < bezel，故不会漏算也不会多写。 */
-  function makeMap(w, h, radius, bezel) {
+  function makeMap(w, h, radius, bezel, invert) {
     var s = Math.min(1, Math.sqrt(180000 / (w * h)));   /* 限制画布像素量 */
     var W = Math.max(4, Math.round(w * s)), H = Math.max(4, Math.round(h * s));
     var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
@@ -196,8 +196,12 @@
             var gl = Math.hypot(gx, gy) || 1;
             var m = slope / 2.4;
             var i = rowBase + x * 4;
-            d[i] = Math.round(128 + gx / gl * m * 127);
-            d[i + 1] = Math.round(128 + gy / gl * m * 127);
+            /* invert：SDF 梯度是**外法线**。默认（不 invert）采样点向外 → 视觉缩小；
+               取负号后采样向内 → 视觉**放大**，与 iOS 镜片下图标放大 1.18× 一致。
+               位移图按 (w,h,radius,bezel,invert) 缓存，两种方向各存一份。 */
+            var sgn = invert ? -1 : 1;
+            d[i] = Math.round(128 + sgn * gx / gl * m * 127);
+            d[i + 1] = Math.round(128 + sgn * gy / gl * m * 127);
           }
         }
       }
@@ -212,11 +216,12 @@
   var mapCache = new Map();
   var MAP_CACHE_MAX = 24;
 
-  function makeMapCached(w, h, radius, bezel) {
-    var key = w + '|' + h + '|' + radius + '|' + bezel;
+  function makeMapCached(w, h, radius, bezel, invert) {
+    /* invert 必须进 key：同一尺寸下「放大」与「缩小」是两张不同的图。 */
+    var key = w + '|' + h + '|' + radius + '|' + bezel + (invert ? '|inv' : '');
     var hit = mapCache.get(key);
     if (hit !== undefined) return hit;
-    var url = makeMap(w, h, radius, bezel);
+    var url = makeMap(w, h, radius, bezel, invert);
     if (mapCache.size >= MAP_CACHE_MAX) mapCache.delete(mapCache.keys().next().value);
     mapCache.set(key, url);
     return url;
@@ -406,6 +411,120 @@
     }
   }
 
+  /* ================================================================
+     副本滤镜（2026-11-14 新增，供 FAB 镜片内的「选中色图标副本」使用）
+     ================================================================
+     与 register() 的区别，以及为什么必须另建一套：
+
+     1) 作用位置不同：register() 给元素挂 `backdrop-filter: url(#…)`（折射它**背后**
+        的页面）；本接口产出的 filter 由调用方挂到 `filter:` 上（折射元素**自身**）。
+     2) 平台支持不同：`backdrop-filter: url()` 仅桌面 Chromium 支持；
+        `filter: url()` 在 Safari / Firefox / Android WebView 上**同样可用**。
+        所以镜片改走这条路后，「折射感」从 Chromium 独占变成全平台可修。
+     3) 为什么不做成能见度更高的方案：镜片若折射页面背景，在纯黑页面上
+        位移是恒等变换（实测 scale 26→0 差 0 像素）。唯一能让位移可见的，
+        是让有梯度的内容（图标字形）进入滤镜 —— 即「副本 + 自滤镜」。
+     4) 采样方向取负号：SDF 梯度是外法线，`128 + g·m·127` 会让采样点向外
+        （视觉缩小）；取负号后采样向内 = 视觉**放大**，与 iOS 镜片下图标
+        放大 1.18× 的观感一致。
+
+     ⚠️ **每次调用都新建一个 filter id，绝不复用。**
+     Chromium 按 id 解析并缓存元素对 filter 的引用；把旧 <filter> 摘掉、
+     再用同一个 id 插新的，已渲染元素仍指向那个被摘掉的节点 → 滤镜静默失效、
+     画面逐像素不变。该表现与「位移是恒等变换」完全一样，极难排查。
+     代价是 <defs> 里会累积节点，所以这里做了上限淘汰（保留最近 8 个）。
+     ================================================================ */
+  var cloneFilters = [];
+  var CLONE_FILTER_MAX = 8;
+
+  function cloneFilterId(w, h, cfg) {
+    if (!(w > 1) || !(h > 1)) return null;
+    w = Math.round(w); h = Math.round(h);
+    var scale = (cfg && cfg.scale) || 4;
+    var bezel = (cfg && cfg.bezel) || 13;
+    var sat = (cfg && cfg.saturate) || 1;
+    /* 圆角从调用方的元素上读不到（这里只有尺寸），用短边一半做胶囊近似：
+       镜片的 border-radius 就是 高/2 级别的胶囊，与实况一致。 */
+    var radius = Math.min(w, h) / 2;
+    bezel = Math.min(bezel, Math.min(w, h) / 2);
+
+    var id = 'lgv2c' + (++uid);
+    var filter = document.createElementNS(NS, 'filter');
+    filter.setAttribute('id', id);
+    filter.setAttribute('color-interpolation-filters', 'sRGB');
+    /* 区域必须覆盖最大位移（scale/2），否则边缘折射带被截断 */
+    var padPx = Math.ceil(scale / 2) + 2;
+    var padX = Math.ceil(padPx / w * 100) + 2;
+    var padY = Math.ceil(padPx / h * 100) + 2;
+    filter.setAttribute('x', -padX + '%');
+    filter.setAttribute('y', -padY + '%');
+    filter.setAttribute('width', (100 + padX * 2) + '%');
+    filter.setAttribute('height', (100 + padY * 2) + '%');
+
+    /* 中性底：位移图只覆盖 (0,0,w,h)，区域外扩的部分在这里兜成零位移。
+       不铺中性灰的话，位移图外是 transparent black → R/G = 0 →
+       被解释成最大负向偏移，画面会被整块推走。 */
+    var neutral = document.createElementNS(NS, 'feFlood');
+    neutral.setAttribute('flood-color', 'rgb(128,128,128)');
+    neutral.setAttribute('result', 'lgcNeutral');
+
+    var img = document.createElementNS(NS, 'feImage');
+    img.setAttribute('x', '0');
+    img.setAttribute('y', '0');
+    img.setAttribute('width', w);
+    img.setAttribute('height', h);
+    img.setAttribute('preserveAspectRatio', 'none');
+    img.setAttribute('href', makeMapCached(w, h, radius, bezel, true));
+    img.setAttribute('result', 'lgcMapImg');
+
+    var comp = document.createElementNS(NS, 'feComposite');
+    comp.setAttribute('in', 'lgcMapImg');
+    comp.setAttribute('in2', 'lgcNeutral');
+    comp.setAttribute('operator', 'over');
+    comp.setAttribute('result', 'lgcMap');
+
+    var disp = document.createElementNS(NS, 'feDisplacementMap');
+    disp.setAttribute('in', 'SourceGraphic');
+    disp.setAttribute('in2', 'lgcMap');
+    disp.setAttribute('scale', scale);
+    disp.setAttribute('xChannelSelector', 'R');
+    disp.setAttribute('yChannelSelector', 'G');
+
+    /* ⚠️ 这里**刻意不加 feGaussianBlur**。
+       试过 0.6px 抗锯齿：位移后确实没有阶梯了，但整个字形被糊掉、
+       观感从"玻璃"变成"磨砂"，比锯齿更糟。
+       依据：iOS 实测镜片内部是**清晰**的 ——
+       sharp-path σ ≤ 0.58px（相当于零模糊），LSF 只有 3 个抽头 (0.40, 0.56, 0.04)，
+       即"一次双线性取样"；模糊只发生在棱边的宽核路径（σ 38~46px）里。
+       所以正确做法是保持源清晰、让锯齿由设备像素密度吸收
+       （我们的截图是 2× DPR，真机上锯齿轮廓只有半个物理像素）。
+       若将来要压锯齿，应该提高位移图的采样精度（增大 makeMap 的画布上限），
+       而不是模糊源图形。 */
+
+    filter.appendChild(neutral);
+    filter.appendChild(img);
+    filter.appendChild(comp);
+    filter.appendChild(disp);
+
+    if (sat !== 1) {
+      var cm = document.createElementNS(NS, 'feColorMatrix');
+      cm.setAttribute('type', 'saturate');
+      cm.setAttribute('values', String(sat));
+      filter.appendChild(cm);
+    }
+
+    ensureDefs().appendChild(filter);
+
+    /* 只保留最近 CLONE_FILTER_MAX 个：镜片重建频繁（尺寸变化 / 形变结束），
+       不淘汰会让 <defs> 无限增长、且每帧遍历的节点越来越多。 */
+    cloneFilters.push(filter);
+    while (cloneFilters.length > CLONE_FILTER_MAX) {
+      var old = cloneFilters.shift();
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+    }
+    return id;
+  }
+
   /* 跨过 768px 断点时重估：从窄屏拉宽需补建折射，拉窄则拆除省开销。
      由 main.js 在切换时与窗口尺寸变化时调用。 */
   function refresh() {
@@ -432,6 +551,12 @@
     registerElement: registerElement,
     unregisterElement: unregisterElement,
     refreshElement: refreshElement,
+    /* 副本滤镜接口（2026-11-14 新增）：
+       产出一个可直接挂到 `filter:` 上的 SVG 滤镜 id（**不是** backdrop-filter）。
+       与平台无关（Safari / Firefox / Android WebView 都支持 `filter: url()`），
+       用于让镜片内的「选中色图标副本」被位移图弯折 —— 这是纯黑页面上
+       唯一能让折射可见的路径。返回 null 表示参数非法（尺寸过小）。 */
+    cloneFilterId: cloneFilterId,
     get supported() { return isDesktopChromium; },
     get active() { return active; }
   };

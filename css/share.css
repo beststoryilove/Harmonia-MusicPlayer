@@ -102,7 +102,7 @@
   align-items:center;
   justify-content:center;
   font-size:14px;
-  transition:all 0.2s;backdrop-filter:var(--liquid-blur) var(--liquid-saturate);-webkit-backdrop-filter:var(--liquid-blur) var(--liquid-saturate);box-shadow:var(--glass-inner-glow);
+  transition:all 0.2s;box-shadow:var(--glass-inner-glow);
 }
 .poster-modal-close:hover{
   background:rgba(255,255,255,0.18);

@@ -42,7 +42,7 @@
     'mv': 'MV',
     'share': '分享',
     'pip': '迷你播放器',
-    'lyrics-rerequest': '重新请求',
+    'lyrics': '歌词',
     'discover': '发现',
     'settings': '设置'
   };
@@ -109,19 +109,73 @@
       }
     }
     /* 退一步：如果规则读不到（FA 是跨域 CDN，cssRules 会抛），
-       改用「实测」——量一个已知图标的宽度。宽度 > 0 说明字体生效。 */
+       改用「实测」——量一个已知图标的**字形宽度**是否与 fallback 字体不同。
+       ⚠️ 原实现只判 r.width > 0，但 <i> 是内联元素，FA 未加载时仍按正文
+       字体渲染出非零宽度 → 永远误判为「正常」，.no-fa 永不生效（审查报告 E1）。
+       正确判据：比较 FA 字体与 fallback 字体下的宽度差，
+       并用 document.fonts.check 交叉验证。 */
+    /* 退一步：样式表读不到（FA 来自跨域 CDN，cssRules 会抛 SecurityError）时的实测。
+       ⚠️ 关键教训（实测踩过两次）：
+       ① 不能拿 .fab-item i 当探针 —— FAB 切到「图标+标签」布局后，图标在
+          no-fa / 窄屏下本就被 CSS 隐藏，宽度恒为 0，会自噬式误判成「FA 缺失」，
+          进而给 <html> 加 .no-fa，把**全站图标**一起 display:none。
+       ② 不能用「字体未就绪」推定缺失 —— 字体是异步下载的，
+          detectFontAwesome 的前几次调用必然还在加载中。
+       因此改为：优先用 canvas 直接比对字形宽度（同步、无布局依赖），
+       并有任一项证据指向「可用」即判正常。宽进严出，宁可漏报不可误杀。 */
     if (!ok) {
-      var probe = global.document.querySelector
-        ? global.document.querySelector('.fab-item i, .menu-toggle i')
-        : null;
-      if (probe) {
-        var r = probe.getBoundingClientRect();
-        ok = r.width > 0 && r.height > 0;
+      var distinctGlyphs = false;
+      var canvasUnavailable = false;
+      try {
+        var cv = global.document.createElement('canvas');
+        var ctx = cv.getContext && cv.getContext('2d');
+        if (!ctx) {
+          canvasUnavailable = true;
+        } else {
+          var glyph = '\uf04b'; /* fa-play：所有 FA 版本都存在该码点 */
+          ctx.font = '32px "Font Awesome 6 Free", sans-serif';
+          var wFa = ctx.measureText(glyph).width;
+          ctx.font = '32px sans-serif';
+          var wSans = ctx.measureText(glyph).width;
+          /* 两套字体下宽度不同 → FA 字体确实生效 */
+          distinctGlyphs = Math.abs(wFa - wSans) > 0.5;
+        }
+      } catch (_) { canvasUnavailable = true; }
+
+      /* document.fonts.check 只作为正向证据（true 即正常），不用它的 false 否定 */
+      var fontReady = false;
+      try {
+        if (global.document.fonts && typeof global.document.fonts.check === 'function') {
+          fontReady = global.document.fonts.check('32px "Font Awesome 6 Free"') ||
+                      global.document.fonts.check('32px "Font Awesome 6 Brands"');
+        }
+      } catch (_) { /* 忽略 */ }
+
+      /* 判定（以 canvas 实测为**唯一**可信信号）：
+         实测结论 —— document.fonts.check() 在「字体从未被请求」时返回 true
+         （阻断 CDN 后仍为 true），**不可作为判据**，只能作调试参考。
+         可靠信号只有 canvas：同一码点在 FA 字体与 sans-serif 下宽度是否不同。
+         阻断 FA 时二者同为 32px（distinct=false）；正常加载时 FA 会给出不同宽度。
+         因此：distinctGlyphs 为 true → 正常；为 false 且页面图标实测宽度为 0 → 缺失。
+         （canvas 不可用的极端环境才回退到 fontReady，宁可漏报不误杀。） */
+      if (distinctGlyphs) {
+        ok = true;
+      } else if (fontReady && canvasUnavailable) {
+        ok = true;
       } else {
-        ok = true;   /* 没有可测元素：保守起见当作正常，避免误伤 */
+        /* canvas 说「无差异」：再看是否有任何非 FAB 的图标真的渲染出了宽度 */
+        var otherProbe = null;
+        try {
+          var all = global.document.querySelectorAll('i.fas, i.far, i.fab');
+          for (var k = 0; k < all.length; k++) {
+            if (all[k].closest && all[k].closest('.fab-item')) continue;
+            var rr = all[k].getBoundingClientRect();
+            if (rr.width > 0 && rr.height > 0) { otherProbe = rr; break; }
+          }
+        } catch (_) { /* 忽略 */ }
+        ok = !!otherProbe;
       }
-    }
-    inst.fontAwesome = ok;
+    }    inst.fontAwesome = ok;
     var docEl = global.document.documentElement;
     if (docEl && docEl.classList) docEl.classList.toggle('no-fa', !ok);
   }
@@ -221,27 +275,48 @@
   }
 
   /**
-   * 镜片出现时把选中胶囊「让位」，松手后再归还。
+   * 镜片提起时把选中「让位」。
    *
-   * 为什么用 JS 移除类而不是纯 CSS 覆盖：
-   * 选中项的可见性由 main.js 的内联 `display:none` 控制（MV 开关），
-   * 而内联样式优先级高于任何选择器。更关键的是，真机上实测发现
-   * `.fab-lens-on .fab-item.fab-selected{background:transparent !important}`
-   * 在某些层叠情境下不可靠。直接在 DOM 上摘掉类最确定：
-   * 任何时刻页面上只存在**一个**深色块（要么是胶囊，要么是镜片）。
+   * ⚠️ 2026-11-14 修正：旧实现把选中元素存进 `suspendedEl`、松手后原样加回来，
+   * 这条「借出—归还」的模型在**拖动改变选中项**时会留下残留高亮：
+   *   resumeSelection() 归还的是**旧**的 suspendedEl，
+   *   而 activate() 已经把 .fab-selected 给了**新**项
+   *   → 两个项同时带 .fab-selected（真机复现：share 与 settings 同时高亮）。
+   * 根因是「归还」这个动作本身就不该存在：选中态的唯一真相是 inst.selectedEl，
+   * 镜片提起期间它已经是新项了，再回去加旧类的项就是错的。
+   *
+   * 现在的模型：
+   *   · suspendSelection() = 只把**当前选中项**的类摘掉，并且**记住它**；
+   *   · resumeSelection() = 用 inst.selectedEl（真相）重新挂，而不是用记下的旧元素。
+   * 这样即使中间经历了任意次选中变更，收尾时也只会有一个高亮。
    */
   function suspendSelection() {
     if (inst.selectedEl) {
       inst.selectedEl.classList.remove('fab-selected');
+      /* suspendedEl 仅用于「松手后要恢复到哪一项」的兜底，
+         真正恢复时不看它，而是看 inst.selectedEl（见 resumeSelection）。 */
       inst.suspendedEl = inst.selectedEl;
     }
   }
 
+  /**
+   * 归还选中胶囊。
+   *
+   * ⚠️ 恢复目标必须是 `inst.selectedEl`（当前真相），**不是** `inst.suspendedEl`（旧元素）。
+   * 用过 suspendedEl 就是上面记录的「两个高亮」bug。
+   * 同时做一次全量清理：把任何还挂着 .fab-selected 的项都摘掉，
+   * 保证「任何时刻页面上只有一个选中块」这条硬约束**不依赖**调用顺序就成立。
+   */
   function resumeSelection() {
-    if (inst.suspendedEl) {
-      inst.suspendedEl.classList.add('fab-selected');
-      inst.suspendedEl = null;
+    /* 全量清理：宁可多摘，不可残留（残留就是用户看到的那个"假镜片"） */
+    if (inst.track) {
+      var all = inst.track.querySelectorAll('.fab-item');
+      for (var i = 0; i < all.length; i++) {
+        if (all[i] !== inst.selectedEl) all[i].classList.remove('fab-selected');
+      }
     }
+    inst.suspendedEl = null;
+    if (inst.selectedEl) inst.selectedEl.classList.add('fab-selected');
   }
 
   /** 按记住的 action 恢复选中态；没有记录就选第一项 */
@@ -258,6 +333,20 @@
 
   /* ---------- 镜片 ---------- */
 
+  /**
+   * 创建 / 复用镜片元素。
+   *
+   * 2026-11-14：镜片从「仅按下可见」改为**常驻**。
+   * 它现在承载两件事：
+   *   ① 静止态 = 常驻选中板（以选中项为位置，材质到 CSS 的 .fab-lens 里）；
+   *   ② 按下态 = 溶胀成镜片（.fab-lens-on），并从板上"提起"一颗玻璃。
+   *
+   * 另外在镜片内挂一个「选中色图标副本」层（.fab-lens-clone），
+   * 用来给 SVG 位移滤镜提供**可被弯折的内容**。
+   * 为什么需要它：纯黑页面没有亮度梯度，位移型折射在常值场上是恒等变换
+   * （实测：feDisplacementMap.scale 26→0，176,016 个像素逐像素差 0）。
+   * 唯一能让折射可见的办法，是把栏内图标重绘一份进镜片里，让位移去弯它。
+   */
   function ensureLens() {
     if (inst.lensEl) return inst.lensEl;
     var el = global.document.createElement('div');
@@ -266,8 +355,88 @@
     /* 挂在轨道里：它要跟着项的水平位置走 */
     inst.track.appendChild(el);
     inst.lensEl = el;
+
+    /* 副本层：外层承载 SVG 滤镜（它是镜片尺寸，位移图与它对齐），
+       内层与轨道等宽、由 syncCloneRow() 反向平移，使副本坐标原点与栏上原件重合。 */
+    var clone = global.document.createElement('div');
+    clone.className = 'fab-lens-clone';
+    clone.setAttribute('aria-hidden', 'true');
+    var row = global.document.createElement('div');
+    row.className = 'fab-lens-clone-row';
+    clone.appendChild(row);
+    el.appendChild(clone);
+    inst.cloneEl = clone;
+    inst.cloneRow = row;
+
     applyLensGlass(el);
+    /* 静止态是板（76×64），先按板的尺寸建一次 */
+    applyCloneFilter(68, 56);
     return el;
+  }
+
+  /**
+   * 让副本与栏上原件**像素级对齐**（同时按需重建副本内容）。
+   *
+   * 副本必须与栏上**同构**：同样的节点类型、同样的标签文字、同样的顺序，
+   * 尺寸由 CSS 保证一致（68×56 / 圆角 28 / gap 4）。
+   * 用 cloneNode(true) 而不是拼 innerHTML：Font Awesome 的
+   * `<i class="fas fa-xxx">` 与播放列表的内联 SVG 是两类不同节点，
+   * 克隆要保留原始类名，否则图标要么不渲染、要么丢 .no-fa 兜底。
+   *
+   * 坐标契约（三个坑都实际踩过）：
+   *   1. 镜片 left:0 对齐的是栏体的 **padding box**，不是 border box ——
+   *      所以基准要用 `getBoundingClientRect().left + clientLeft`，
+   *      否则左右各差 1px（border 宽度）。
+   *   2. 镜片横向定位**只用 transform**，不用 margin-left：
+   *      副本要反向平移 -lensLeft，若镜片自己还带 margin-left，
+   *      反向量就多/少一个 margin（实测差 38px，副本整段错位）。
+   *   3. 副本内层宽度取栏体 `clientWidth`（padding box 宽），
+   *      不能用 offsetWidth（含 border）—— 用错会让最后一项偏 2px。
+   */
+  function syncCloneRow() {
+    if (!inst || !inst.cloneRow) return;
+    var row = inst.cloneRow;
+    var src = pickCandidates();          /* [播放列表按钮] + 各可见功能项，与手势同一套顺序 */
+    var key = src.map(function (el) {
+      return el.getAttribute('data-action') || el.id || '?';
+    }).join(',');
+    if (inst.cloneSrcKey !== key) {
+      inst.cloneSrcKey = key;
+      while (row.firstChild) row.removeChild(row.firstChild);
+      for (var i = 0; i < src.length; i++) {
+        var c = src[i].cloneNode(true);
+        /* 副本不参与交互，也不能重复 id（否则 #menuToggle 会出现两个） */
+        c.removeAttribute('id');
+        c.removeAttribute('tabindex');
+        c.removeAttribute('role');
+        c.removeAttribute('aria-label');
+        c.setAttribute('aria-hidden', 'true');
+        /* ⚠️ 副本顶层的类名**整体重建**，只留身份标记 .fab-lens-clone-item。
+           原因：原件带 .fab-item / .menu-toggle，而 visibleItems() /
+           pickCandidates() / itemAt() 都是 `track.querySelectorAll('.fab-item')`，
+           副本同样在 track 子树内 —— 保留那几个类会让副本被当成真实项，
+           项数翻倍（实测 6 → 11），命中判定全错，
+           严重时 syncCloneRow 会克隆"克隆出来的项"形成自增殖。
+           注意：`c.className = ...` 只影响**副本顶层**，
+           内部 `<i class="fas fa-xxx">` 的 Font Awesome 类名不受影响
+           （font-family 靠 .fas 提供，丢了图标就不可见）。 */
+        c.className = 'fab-lens-clone-item';
+        /* 标签类改名，避免与真实 .fab-label 混淆（否则 6 → 12） */
+        var labs = c.querySelectorAll ? c.querySelectorAll('.fab-label') : [];
+        for (var k = 0; k < labs.length; k++) {
+          if (labs[k].classList) {
+            labs[k].classList.remove('fab-label');
+            labs[k].classList.add('fab-label-clone');
+          }
+        }
+        row.appendChild(c);
+      }
+    }
+    /* 对齐：副本原点 == 栏体 padding box 原点 */
+    var lensLeft = inst.cloneLeft;
+    if (lensLeft === undefined || lensLeft === null) lensLeft = 0;
+    row.style.width = inst.menu.clientWidth + 'px';
+    row.style.transform = 'translateX(' + (-lensLeft) + 'px)';
   }
 
   /**
@@ -302,6 +471,84 @@
     if (ok) el.classList.add('lg-refract');
     else el.classList.remove('lg-refract');
     inst.lensGlass = ok;
+  }
+
+  /* ================================================================
+     镜片的「真折射」——作用在镜片内的图标副本上
+     ================================================================
+     ⚠️ 2026-11-14 的关键修正：上面的 applyLensGlass 注册的是**镜片自身**，
+        而镜片自身的 backdrop 是「栏体近不透明底色 + 页面背景」，纯黑页面上
+        它是**常值场**，位移等于恒等变换（实测 scale 26→0 差 0 像素）。
+        所以它不再承担"让折射可见"的职责，真正的折射由本函数作用在**副本**上完成。
+
+     为什么不是 backdrop-filter：
+       镜片的 backdrop 是页面背景（纯黑）+ 栏体 tint（常值），
+       位移型折射在常值场上是数学恒等变换。实测：把 feDisplacementMap.scale
+       从 26 改成 0，176,016 个像素逐像素差 0；同位置换成 blur(6px) 反而有
+       mean 9.26 的差异 —— 也就是说「看起来像玻璃」其实是被糊出来的。
+
+     为什么是副本 + filter：
+       · 副本是**矢量内容**（图标字形 / 内联 SVG），有丰富梯度 → 位移可见；
+       · `filter: url(#f)` 的 SourceGraphic 就是元素自身，不需要每帧拷贝页面背景，
+         比 backdrop-filter 更便宜，且 **Safari / Firefox / Android WebView 也支持**
+         （它们只拒绝 backdrop-filter: url()）；
+       · 副本坐标与栏上原件逐像素对齐，位移图 (0,0,w,h) 直接对齐镜片盒子。
+
+     实测（对照台 Harmonia/demos/liquid-lens-compare 的 tests/verify.cjs）：
+       无副本方案   scale→0 差值 0 / 0
+       副本 + 自滤镜 scale→0 差值 2.44 / 247.9
+     ================================================================ */
+
+  /* 镜片滤镜参数（与 css 的镜片尺寸保持一致）。
+     scale 与 bezel 的配比决定观感，实测三档：
+       · scale/bezel > 1.5 → 图标被撕成两半，像"坏掉了"；
+       · scale/bezel ≈ 0.6 → 明显弯折但字形仍完整，最像玻璃；
+       · scale/bezel < 0.2 → 几乎看不出（会误判成"折射无效"）。
+     当前 5/16 ≈ 0.31：最大偏移 2.5px，在 20px 图标上是"四角内凹"那种柔和弯折。
+     iOS 的弯折本来也是轻微的 —— 实测峰值位移 13~16dp 是在 48dp 控件上，
+     换算到我们 80px 镜片约 3~4px。 */
+  var LENS_FILTER = {
+    scale: 5,        /* feDisplacementMap 的最大偏移 = scale/2 = 2.5px */
+    bezel: 16,       /* 折射带宽度（px）：约短边的 1/5，只弯最外缘 */
+    saturate: 1.15   /* 略微提饱和，让弯折更易读；不要开大，否则廉价 */
+  };
+
+  /**
+   * 给副本层接 SVG 位移滤镜。
+   *
+   * 三条必须遵守的约束（都实际踩过）：
+   *  1. **filter id 每次都要新建**。Chromium 会按 id 解析并缓存元素对 filter 的
+   *     引用；若把旧 <filter> 从 <defs> 摘掉、再用同一个 id 插一个新的，
+   *     已渲染元素仍指向那个被摘掉的节点 → 滤镜**静默失效**、画面逐像素不变。
+   *     表现与"位移是恒等变换"完全一样，极易误判成物理限制。
+   *  2. 滤镜**区域必须覆盖最大位移**：feDisplacementMap 的语义是 scale/2 的偏移，
+   *     区域不够时边缘折射带会被截断（表现：只有中间一条有弯折）。
+   *  3. 位移图尺寸必须与元素盒子一致（x=0,y=0,w=el.offsetWidth,h=el.offsetHeight），
+   *     否则位移图被拉伸错位。
+   */
+  function applyCloneFilter(explicitW, explicitH) {
+    if (!inst || !inst.cloneEl) return;
+    var clone = inst.cloneEl;
+    var engine = global.HarmoniaLiquidGlassV2;
+
+    /* 环境不提供副本滤镜接口 → 不接。此时只剩 CSS 光学
+       （受光亮线 + 描边 + 厚度阴影），仍然是「一块看得出边界的玻璃」，
+       只是没有弯折。这是有意的降级，不是失败。 */
+    if (!engine || typeof engine.cloneFilterId !== 'function') {
+      clone.style.filter = '';
+      return;
+    }
+
+    /* ⚠️ 必须显式传尺寸，不能读 offsetWidth：
+       镜片在「板 76×64」与「镜片 84×80」之间是 110ms 的 CSS 过渡，
+       过渡期间 offsetWidth 读到的是中间值 —— 用它建图会让位移图尺寸
+       与实际盒子不符，边缘折射带错位。这里直接按目标态建图。 */
+    var w = explicitW || (inst.lensEl ? inst.lensEl.offsetWidth : 0);
+    var h = explicitH || (inst.lensEl ? inst.lensEl.offsetHeight : 0);
+    if (!(w > 4) || !(h > 4)) return;   /* 尚未布局 */
+
+    var fid = engine.cloneFilterId(w, h, LENS_FILTER);
+    clone.style.filter = fid ? ('url(#' + fid + ')') : '';
   }
 
   /* ================================================================
@@ -436,8 +683,9 @@
           不能用 gelLastX —— 后者已经是「夹紧后的中心」，
           拿它再夹一次会形成反馈循环：夹紧→形变→再夹紧→… 导致抖动。 */
     if (inst.moved && inst.lensEl && inst.pointerX !== null) {
-      var tr2 = inst.track.getBoundingClientRect();
-      inst.lensEl.style.left = (clampLensX(inst.pointerX) - tr2.left) + 'px';
+      /* 统一走 setLensCenter：它会同时把副本层按新位置反向平移。
+         直接写 style.left 会让副本留在旧位置，拖动时副本与原件错位。 */
+      setLensCenter(clampLensX(inst.pointerX));
     }
     inst.gelRaf = global.requestAnimationFrame(tickLensGel);
   }
@@ -477,18 +725,56 @@
     inst.gelLastT = now;
   }
 
+  /**
+   * 把镜片移到某个横向中心（相对轨道坐标），并夹紧在胶囊内部。
+   *
+   * 坐标语义（改之前必读）：
+   *   · `lens.style.left` = 镜片的**中心 x**（相对轨道），不是左边缘。
+   *     CSS 用 `transform: translate(-50%, -50%)` 把中心对到 left 上。
+   *   · 镜片的**左边缘**（相对栏体 padding box）= 该中心 - 半宽，
+   *     副本层按 -(这个左边缘) 反向平移即可与栏上原件重合。
+   *
+   * ⚠️ 为什么横向定位不用 margin：副本的反向平移量必须只由这一个数决定。
+   * 早期镜片带 `margin-left: -38px`，反向量因此差 38px，副本整段错位
+   * （实测位移信号掉到 1/5）。
+   */
+  function setLensCenter(centerX) {
+    if (!inst || !inst.lensEl) return;
+    var tr = inst.track.getBoundingClientRect();
+    var br = inst.menu.getBoundingClientRect();
+    var padLeft = br.left + inst.menu.clientLeft;        /* 镜片 left:0 对齐的是 padding box */
+    var half = (inst.lensEl.offsetWidth || 76) / 2;
+    var centerInTrack = centerX - tr.left;
+
+    /* ① 镜片本体：left = 中心（CSS 用 translate(-50%,-50%) 居中） */
+    inst.lensEl.style.left = centerInTrack + 'px';
+    inst.lensCenter = centerInTrack;
+
+    /* ② 副本层：反向平移，使副本坐标原点 == 栏体 padding box 原点 */
+    if (inst.cloneRow) {
+      var lensLeftInBar = (tr.left + centerInTrack) - half - padLeft;
+      inst.cloneRow.style.width = inst.menu.clientWidth + 'px';
+      inst.cloneRow.style.transform = 'translateX(' + (-lensLeftInBar) + 'px)';
+      inst.cloneLeft = lensLeftInBar;
+    }
+  }
+
   /** 把镜片移到某一项的中心（相对轨道坐标），并夹紧在胶囊内部 */
   function moveLensToItem(item) {
     if (!item || !inst.lensEl) return;
-    var tr = inst.track.getBoundingClientRect();
     var r = item.getBoundingClientRect();
-    var centerX = r.left + r.width / 2;
-    inst.lensEl.style.left = (clampLensX(centerX) - tr.left) + 'px';
+    setLensCenter(clampLensX(r.left + r.width / 2));
   }
 
   function showLens(item) {
     ensureLens();
+    /* 副本必须在移动之前同步：moveLensToItem 会写副本的反向平移量，
+       若副本还没建，第一次对齐会用一个空行、宽度为 0。 */
+    syncCloneRow();
     moveLensToItem(item);
+    /* 此刻镜片即将溶胀成 84×80（CSS 过渡 110ms），位移图必须按**目标尺寸**重建，
+       否则折射带会按 76×64 的旧盒子算、边缘错位。 */
+    applyCloneFilter(84, 80);
     /* 新按下 → 形变状态复位，避免沿用上一次拖动的残留速度 */
     inst.gelSpeed = 0;
     inst.gelLastTick = null;
@@ -509,7 +795,17 @@
     inst.menu.classList.add('fab-lens-on');
   }
 
-  function hideLens() {
+  /**
+   * 松手 → 镜片从「提起态」落回「常驻选中板」。
+   *
+   * 2026-11-14 起镜片**常驻**：这里不再隐藏它，只是去掉 .fab-lens-on
+   * （CSS 里该类的移除会把它从 84×80 缩回 76×64、从 z-index:3 落回 1、
+   * 并把副本层淡出）。随后把板挪到松手选中的那一项上。
+   *
+   * 参数 carriedTarget：松手时命中的项。传进来是为了让板落到**新选中项**，
+   * 而不是回到按下时的那一项 —— 否则松手瞬间会看到板"往回跳一格"。
+   */
+  function hideLens(carriedTarget) {
     if (!inst.lensEl) return;
     if (inst.gelRaf !== null) {
       global.cancelAnimationFrame(inst.gelRaf);
@@ -518,6 +814,11 @@
     resetLensGel();
     inst.menu.classList.remove('fab-lens-on');
     resumeSelection();             /* 归还静止胶囊 */
+    /* 落回板态：位移图换回板的尺寸（76×64），否则折射带按 84×80 算、与外框不符 */
+    applyCloneFilter(68, 56);
+    /* 落位：板滑到新选中项（常驻，不是隐藏） */
+    var target = carriedTarget || inst.selectedEl;
+    if (target && isVisible(target)) moveLensToItem(target);
   }
 
   /* ---------- 拖动预览（松手会选它） ---------- */
@@ -717,12 +1018,10 @@
       /* 顺序很重要：**先算形变、再夹紧**（形变会改变镜片宽度，见下方注释）。
          但这里有一个更关键的判断：形变必须按**镜片的实际位移**算，
          而不是指针位移 —— 见 updateLensGel 的说明。 */
-      var tr = inst.track.getBoundingClientRect();
       inst.pointerX = e.clientX;                 /* 记原始指针位置供 rAF 重夹用 */
       var desiredCenter = clampLensX(e.clientX);
-      if (inst.lensEl) {
-        inst.lensEl.style.left = (desiredCenter - tr.left) + 'px';
-      }
+      /* 统一走 setLensCenter：同时更新副本层的反向平移量 */
+      setLensCenter(desiredCenter);
       /* 把「夹紧后的实际中心」喂给形变计算：
          镜片已经贴住边界时，指针再往外拖，镜片并不移动 ——
          此时若仍按指针速度算形变，就会「位置不动、形变来回抖」，
@@ -746,11 +1045,15 @@
     inst.moved = false;
     inst.pressTarget = null;
     inst.menu.classList.remove('fab-pressing');
-    hideLens();
     setPreview(null);
 
-    if (!target) return;
+    if (!target) { hideLens(); return; }
+    /* 顺序：先 activate 把选中态落到**新的**项，再 hideLens 收尾。
+       hideLens 里的 resumeSelection 现在以 inst.selectedEl 为唯一真相
+       并做全量清理，所以这个顺序不会再产生"两个高亮"；
+       反过来（先 hideLens 再 activate）会短暂回到旧项、视觉上跳一下。 */
     activate(target);
+    hideLens(target);
   }
 
   function onPointerCancel(e) {
@@ -777,6 +1080,10 @@
       pointerId: null, startX: 0, startY: 0,
       pressTarget: null, moved: false,
       previewEl: null, lensEl: null, selectedEl: null, suspendedEl: null,
+      /* 镜片副本（.fab-lens-clone / -row）与它的对齐状态：
+         cloneLeft = 镜片左缘相对栏体 padding box 的位置，副本按 -cloneLeft 反向平移 */
+      cloneEl: null, cloneRow: null, cloneSrcKey: null, cloneLeft: 0,
+      lensCenter: null,
       /* 形变（gel）状态：上次采样的时间/位置、当前速度、rAF 句柄、上次 tick 时间 */
       gelLastX: null, gelLastT: null, gelSpeed: 0, gelRaf: null, gelLastTick: null,
       /* 原始指针 x（未夹紧）：形变衰减时重算位置要用它，
@@ -806,6 +1113,17 @@
     ensureLabels();
     restoreSelection();
 
+    /* ⚠️ 镜片必须**在 init 里就建好**（常驻），不能等第一次按下。
+       旧的 ensureLens 是懒创建，导致静止态没有镜片、选中项只能靠
+       .fab-item.fab-selected 一块纯色，与按下后的材质完全不连贯
+       —— 用户反馈的「镜片没有常驻」就是这个。
+       建好后立刻落到当前选中项上。 */
+    ensureLens();
+    if (inst.selectedEl) moveLensToItem(inst.selectedEl);
+    /* 副本也在这里就建好：它是镜片按下时的折射对象，
+       预建一次可以避免「首次按下时突然多出一层内容」的观感跳变。 */
+    syncCloneRow();
+
     /* 用户可能在设置里切换「经典 / 折射」玻璃样式。
        镜片的材质需要跟着变（见 applyLensGlass 的说明）：
        切到折射 → 尝试动态注册真折射；切回经典 → 拆掉、回退 CSS 光学。
@@ -814,7 +1132,11 @@
     inst.glassObserver = null;
     if (global.MutationObserver) {
       inst.glassObserver = new global.MutationObserver(function () {
-        if (inst && inst.lensEl) applyLensGlass(inst.lensEl);
+        if (inst && inst.lensEl) {
+          applyLensGlass(inst.lensEl);
+          /* 真折射开关会改变副本滤镜的接法，重接一次 */
+          applyCloneFilter();
+        }
       });
       inst.glassObserver.observe(global.document.documentElement, {
         attributes: true,
@@ -868,6 +1190,19 @@
         detectFontAwesome();
       });
     }
+    /* 补充时点：CDN 慢/被墙时 fonts.ready 会在「没有待下载字体」的情况下立刻
+       resolve，上述回调等于空跑。这里再加两个延迟探测，覆盖：
+         - preload 的 onload 晚于 FAB 初始化
+         - FA CSS 已到、但字体文件仍在传输
+       若中途恢复正常，会通过 classList.toggle('no-fa', false) 自动摘除兜底态。
+       注意：测试环境注入的假 global 可能没有 setTimeout，必须防御式取用。 */
+    var scheduleRetry = (typeof global.setTimeout === 'function')
+      ? function (fn, ms) { global.setTimeout(fn, ms); }
+      : (typeof setTimeout === 'function' ? function (fn, ms) { setTimeout(fn, ms); } : null);
+    if (scheduleRetry) {
+      scheduleRetry(function () { if (inst) detectFontAwesome(); }, 1500);
+      scheduleRetry(function () { if (inst) detectFontAwesome(); }, 4000);
+    }
   }
 
   function destroy() {
@@ -905,6 +1240,13 @@
         try { engine.unregisterElement(inst.lensEl); } catch (_) { /* 忽略 */ }
       }
     }
+    /* 副本上的 filter 引用也要摘掉（元素即将被移除，但先清更干净） */
+    if (inst.cloneEl) {
+      inst.cloneEl.style.filter = '';
+      inst.cloneEl = null;
+    }
+    inst.cloneRow = null;
+    inst.cloneSrcKey = null;
     if (inst.lensEl && inst.lensEl.parentNode) {
       inst.lensEl.parentNode.removeChild(inst.lensEl);
     }

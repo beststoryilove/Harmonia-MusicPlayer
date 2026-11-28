@@ -61,7 +61,7 @@
   font-size:12.5px;line-height:1.65;color:rgba(255,255,255,0.82);
   margin-top:4px;word-break:break-word;overflow-wrap:anywhere;
 }
-/* 评论配图（images 数组；点击经委托打开原图） */
+/* 评论配图（images 数组；点击/Enter 经委托交给 js/lib/image-viewer.js 站内放大） */
 .cmt-images{
   display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;
 }
@@ -70,6 +70,16 @@
   border-radius:8px;cursor:zoom-in;object-fit:cover;
   border:1px solid rgba(255,255,255,0.08);
   background:rgba(255,255,255,0.04);
+}
+/* 配图是 role=button + tabindex=0 的看图触发器：键盘聚焦必须有可见反馈，
+   且按下时给一点点位移回馈（触摸端与键盘端手感一致）。 */
+.cmt-image:focus-visible{
+  outline:2px solid var(--primary-color);
+  outline-offset:2px;
+}
+.cmt-image:active{transform:scale(0.985)}
+@media (prefers-reduced-motion:reduce){
+  .cmt-image:active{transform:none}
 }
 .cmt-foot{
   display:flex;gap:16px;margin-top:6px;

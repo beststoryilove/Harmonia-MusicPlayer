@@ -1330,6 +1330,13 @@
       out.isDuet = !!line.isDuet;
       out.agent = line.agent || '';
       out._fromTtml = true;
+      /* 多语言译文/音译：官方 parseTTML 的 `translations` / `romanizations`
+       * 形状为 [{ text, language }]（backgroundVocal 上另有同名数组）。
+       * 原样透传即可 —— normalizeAMLLLine 会用 HarmoniaLyricTranslations 归一。
+       * 这里必须显式列出：上面那段 for-in 拷贝的是原始引用，若调用方随后改了
+       * 解析结果，行模型会跟着变（例如官方在其它上下文复用同一数组）。 */
+      out.translations = Array.isArray(line.translations) ? line.translations.slice() : [];
+      out.romanizations = Array.isArray(line.romanizations) ? line.romanizations.slice() : [];
       return out;
     });
   }
