@@ -408,6 +408,51 @@ try { spatial3dDelay.delayTime.setTargetAtTime(seconds, stMixCtx.currentTime, SP
    所有跨域媒体地址的决策必须早于写 <audio>.src 与 createMediaElementSource：
    一旦把无 CORS 的跨域源接进音频图，元素会被永久 taint 静音且无法拆除。 */
 const SPATIAL3D_PROXY_BASE = 'https://harmonia-spatial-audio-proxy.3570522422.workers.dev/api/proxy?url='; // 独立 Cloudflare 音频通路；旧 ST_PROXY_BASE 继续服务歌词/图片
+/* 混合内容专用代理：HTTPS 页面上的 http:// 音频必须经它取回。
+   酷狗 /song/url 恒返回 http://fs.youthandroid2.kugou.com/...（实测），而 HTTPS 页面
+   会按「混合内容」策略**直接拦截**该请求（浏览器不发起请求 → <audio> 报 code 4，
+   歌曲完全播不出来）。升级协议也不行：实测同一路径走 https:// 返回 403（nginx）。
+   故必须由服务器代取并以 HTTPS 交回。实测该代理：206 + ACAO:* + Accept-Ranges，
+   完整 10MB 音频流式取回正常，首字节为 ID3 头（49443303）。 */
+const MIXED_CONTENT_PROXY_BASE = 'https://cors.harmoniamusicplayer.dpdns.org/api/proxy?url=';
+const stMixedContentProxyCache = new Map(); // host -> { ok, ts, ttl }
+const ST_MIXED_CONTENT_PROXY_TTL_OK = 5 * 60 * 1000;
+const ST_MIXED_CONTENT_PROXY_TTL_FAIL = 30 * 1000;
+const ST_MIXED_CONTENT_PROXY_TIMEOUT = 10000;
+function currentPageProtocol() {
+/* 页面协议：https 页面会拦截 http:// 媒体（混合内容）；http 页面（如本地调试/局域网）
+   加载 http 媒体本就不受限制。取不到时按 https 处理（宁可多走一次代理，也不要静音）。 */
+try { return location.protocol || 'https:'; } catch (_) { return 'https:'; }
+}
+async function stProbeMixedContentProxyAvailable(url) {
+/* 混合内容代理可用性探测：用真实音频地址经代理取 1 字节。
+   成功几分钟、失败几十秒——一次网络抖动不得让后续所有歌长期无法播放
+   （失败缓存过长 = 酷狗音源整体报废，比误判更严重）。 */
+let host = '';
+try { host = new URL(url).host; } catch (_) { return false; }
+const cached = stMixedContentProxyCache.get(host);
+if (cached && Date.now() - cached.ts < cached.ttl) return cached.ok;
+let ok = false;
+const ctrl = new AbortController();
+const timer = setTimeout(() => ctrl.abort(), ST_MIXED_CONTENT_PROXY_TIMEOUT);
+try {
+const res = await fetch(MIXED_CONTENT_PROXY_BASE + encodeURIComponent(url), {
+method: 'GET', mode: 'cors', cache: 'no-store', credentials: 'omit',
+headers: { Range: 'bytes=0-0' }, signal: ctrl.signal
+});
+ok = !!(res && res.ok);
+try { if (res && res.body) res.body.cancel(); } catch (_) {}
+} catch (_) { ok = false; } finally { clearTimeout(timer); }
+try {
+if (stMixedContentProxyCache.size >= 50 && !stMixedContentProxyCache.has(host)) {
+const oldest = stMixedContentProxyCache.keys().next().value;
+if (oldest) stMixedContentProxyCache.delete(oldest);
+}
+stMixedContentProxyCache.set(host, { ok, ts: Date.now(), ttl: ok ? ST_MIXED_CONTENT_PROXY_TTL_OK : ST_MIXED_CONTENT_PROXY_TTL_FAIL });
+} catch (_) {}
+console.info('[MixedContent] 代理可用性探测', host, ok ? '可用' : '不可用');
+return ok;
+}
 const stSpatial3dProxyCache = new Map(); // host -> { ok, ts, ttl }；成功几分钟、失败几十秒
 const ST_SPATIAL3D_PROXY_TTL_OK = 5 * 60 * 1000;
 const ST_SPATIAL3D_PROXY_TTL_FAIL = 30 * 1000;
@@ -515,7 +560,12 @@ desktop: isDesktopEnv(),
 crossOrigin: isCrossOriginUrl(url),
 probeCors: stProbeCorsCapability,
 probeProxy: () => stProbeSpatial3dProxyAvailable(url),
-proxyBase: SPATIAL3D_PROXY_BASE
+proxyBase: SPATIAL3D_PROXY_BASE,
+/* 混合内容（https 页面 + http 媒体）专用：走能取 http:// 酷狗音频的自建代理，
+   且**不受 3D 丽音开关影响**——没开效果时同样必须走，否则歌曲根本播不出来。 */
+pageProtocol: currentPageProtocol(),
+mixedContentProxyBase: MIXED_CONTENT_PROXY_BASE,
+probeMixedContentProxy: () => stProbeMixedContentProxyAvailable(url)
 });
 return Object.assign({ kind: route.viaProxy ? 'proxy' : 'direct' }, route);
 } catch (e) {
@@ -604,15 +654,26 @@ let spatial3dOperationId = 0; // 本模块自增票号：每次开启/回退都�
 async function spatial3dFallbackToOriginal(reason, snapshot) {
 /* 代理源失败回退：把当前这首歌切回「未代理原地址」并保持进度与播放状态。
    绝不递归回到「开启」流程——那会再次写 src，形成重载循环。
-   snapshot 可选：有则按快照恢复进度与播放状态；无则只从当前状态恢复播放（不 seek）。 */
+   snapshot 可选：有则按快照恢复进度与播放状态；无则只从当前状态恢复播放（不 seek）。
+   ⚠ 混合内容例外：https 页面上的 http:// 媒体**回退回去也必然播不出来**
+   （浏览器直接拦截）。此时保持代理地址不动，只提示用户，避免「回退 = 彻底没声」。 */
 try {
 spatial3dOperationId++; // 本次回退立即作废进行中的旧开启操作
 console.warn('[Spatial3d] 回退原地址:', reason || '未知原因');
+/* 先取原地址再改 src：已代理时原地址只存在 dataset 里，先写 src 会把它冲掉。 */
+const originalUrl = spatial3dCurrentOriginalUrl(audioPlayer);
+const mixedBlocked = HarmoniaSpatial3d.isMixedContentBlocked(originalUrl, currentPageProtocol());
+if (mixedBlocked) {
+console.warn('[Spatial3d] 原地址受混合内容拦截，保留代理地址不退回');
+if (!spatial3dFallbackNoticeShown) {
+spatial3dFallbackNoticeShown = true;
+showError('当前音源需要经代理播放，代理暂时不可用：' + (reason || '未知错误'), 4000);
+}
+return true;
+}
 try { localStorage.setItem(SPATIAL3D_KEY, 'false'); } catch (_) {}
 if (spatial3dToggle) spatial3dToggle.checked = false;
 applySpatial3dDelay(); // 段仍在图上：延时平滑回 0ms 旁路，避免残留展宽
-/* 先取原地址再改 src：已代理时原地址只存在 dataset 里，先写 src 会把它冲掉。 */
-const originalUrl = spatial3dCurrentOriginalUrl(audioPlayer);
 stApplySourceMediaAttrs(audioPlayer, currentSongData?.source);
 if (originalUrl) audioPlayer.src = originalUrl;
 delete audioPlayer.dataset.spatial3dOriginalSrc;
@@ -9617,15 +9678,20 @@ if (thisToken !== currentPlayToken) return;  // 请求返回后检查，确保�
    await 之后要再复核 token——慢探测期间可能已经切歌。 */
 const spatialRoute = await resolveSpatial3dMediaUrl(audioPlayer, audioUrl, song.source, song);
 if (thisToken !== currentPlayToken) return;  // 选路返回后再次检查，确保仍是最新请求
+/* 均衡器能力探测必须用**实际要播的地址**（spatialRoute.url）：
+   原始 audioUrl 在 HTTPS 页面上是 http://（酷狗），浏览器按混合内容直接拦截，
+   探测必然失败 → 均衡器被误判为「不支持」而自动关闭。代理地址是 HTTPS 且带 ACAO:*，
+   探测才能反映真实可播性。 */
+const eqProbeUrl = spatialRoute.url || audioUrl;
 if (eqSettings.enabled && !eqGraphInitialized) {
-const eqSupport = await probeEqUrlSupport(audioUrl);
+const eqSupport = await probeEqUrlSupport(eqProbeUrl);
 if (!eqSupport.ok) {
 eqSettings.enabled = false;
 persistAndRefreshEqUi();
 showError(`当前歌曲音源不支持浏览器均衡器，已自动关闭：${eqSupport.reason}`, 4800);
 }
 } else if (eqSettings.enabled && eqGraphInitialized) {
-const eqSupport = await probeEqUrlSupport(audioUrl);
+const eqSupport = await probeEqUrlSupport(eqProbeUrl);
 if (!eqSupport.ok && !eqSupportNoticeShown) {
 eqSupportNoticeShown = true;
 showError('这个音源不支持浏览器均衡器。为避免静音，请刷新页面后保持均衡器关闭，或切换到支持跨域音频处理的音源。', 6000);
