@@ -107,10 +107,17 @@ height:clamp(180px, calc(var(--island-avail-h, 100vh) - var(--island-safe-bottom
 .island-hot-chip{padding:5px 10px !important;font-size:11.5px !important}
 }
 
-/* —— 设置弹窗内灵动岛提层（2026-10-17）——
-   设置遮罩 `.settings-modal-overlay` 是 z-index:2001 + backdrop-filter:blur(8px)
-   （见 css/player.css），灵动岛基础层 z-index:2102（css/base.css）。若不提层，
-   设置一打开、岛展开就被整块模糊背景遮住（用户反馈的实际现象）。
+/* —— 设置弹窗内灵动岛提层（2026-10-17，2026-12-13 修正）——
+   设置遮罩 `.settings-modal-overlay` 现在是 z-index:2210 + backdrop-filter:blur(8px)
+   （见 css/dialog.css 的 var(--z-dialog, 2210)，css/variables.css 的 --z-dialog）。
+   灵动岛基础层 z-index:2102（css/base.css）。若仍停在旧的 2103，设置一打开，
+   岛展开就被 2210 的整块模糊背景盖住（用户反馈的「灵动岛被模糊挡住」）。
+   ⇒ 提层值必须**严格大于**当前模态底座 2210，这里取 2211。
+   ⚠️ 这是设置态的**有意例外**：普通模态必须压住岛（审查报告 L1），但「灵动岛内
+      搜索设置项」要求岛在设置面板之上才可点、才不被模糊；body.settings-panel-open
+      只在设置窗口打开期间存在，其它模态不受影响。
+   ⚠️ 若将来调整 --z-dialog / .settings-modal-overlay 的层级，必须同步抬高本值，
+      否则该 bug 回归；tests/settings-island-search.test.js 会断言「提层 > 遮罩」。
 
    为什么用独立 body class：`settings-modal-open` 被播放器「更多」菜单
    （openPlayerTabs / openPlayerContent）与酷狗「发现」模态（openDiscoveryModal）共用，
@@ -120,7 +127,7 @@ height:clamp(180px, calc(var(--island-avail-h, 100vh) - var(--island-safe-bottom
    `body.mobile-lyrics-fullscreen .dynamic-island`（z-index:1001!important）与
    `body.sidebar-open .dynamic-island`（≤768px，z-index:1001）与本规则同量级，
    靠「同特异性 + 后加载」稳定胜出，无需堆 :not() 或叠 !important。 */
-body.settings-panel-open .dynamic-island{z-index:2103 !important}
+body.settings-panel-open .dynamic-island{z-index:2211 !important}
 
 /* —— 移动端播放控件放大（2026-10-18，用户反馈「控件偏小」）——
    现状成因：本文件前部有一段遗留的 `.control-btn{font-size:24px}`（旧版 .player-controls /
