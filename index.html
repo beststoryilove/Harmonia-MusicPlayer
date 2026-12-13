@@ -1,630 +1,692 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="description" content="Harmonia - 介绍页 · 带智能跳转功能" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Harmonia · 让音乐触手可及</title>
-  <!-- Font Awesome 6 -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
-  <style>
-    /* ========== 原有介绍页样式（完全保留） ========== */
-    @font-face {
-      src: url(fonts/PingFangSC-Regular.woff2);
-      font-family: "PingFangSC-Regular";
-    }
-    @font-face {
-      src: url(fonts/sf-pro-display_regular.woff2);
-      font-family: "SFPro-Regular";
-    }
-    @font-face {
-      src: url(fonts/PingFangSC-Semibold.woff2);
-      font-family: "PingFangSC-Semibold";
-    }
-    @font-face {
-      src: url(fonts/sf-pro-display_semibold.woff2);
-      font-family: "SFPro-Semibold";
-    }
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="description" content="Harmonia 是一款开源在线音乐播放器，支持网易云音乐与酷狗音乐双音源、AMLL 逐字歌词、AutoMix 智能混音与十段均衡器，覆盖 Web、桌面与移动端，并提供独立的桌面歌词程序。"/>
+<meta name="color-scheme" content="light dark"/>
+<title>Harmonia - 让音乐触手可即 | 开源在线音乐播放器</title>
+<link rel="icon" href="https://harmoniamusicplayer.dpdns.org/favicon.ico"/>
+<style>
+  :root {
+    --bg: #ffffff;
+    --bg-alt: #f5f5f7;
+    --text: #1d1d1f;
+    --text-2: #6e6e73;
+    --text-3: #86868b;
+    --brand: #ff2d55;
+    --brand-deep: #d81b45;
+    --brand-soft: rgba(255, 45, 85, 0.1);
+    --line: rgba(0, 0, 0, 0.08);
+    --radius: 16px;
+    --shadow: 0 1px 3px rgba(0, 0, 0, 0.05), 0 10px 32px rgba(0, 0, 0, 0.06);
+    --nav-h: 56px;
+    /* 组件级浅色令牌（深色模式整体覆盖） */
+    --card-bg: #ffffff;
+    --nav-bg: rgba(255, 255, 255, 0.82);
+    --ghost-border: rgba(0, 0, 0, 0.18);
+    --ghost-hover-bg: rgba(0, 0, 0, 0.02);
+    --btn-gh-bg: #1d1d1f;
+    --btn-gh-hover: #000000;
+    --sep-color: rgba(0, 0, 0, 0.3);
+    --chip-bg: rgba(0, 0, 0, 0.045);
+    --track-bg: rgba(0, 0, 0, 0.08);
+    --lyric-done: #c7c7cc;
+    --lyric-next: #8e8e93;
+    --mock-shadow: 0 24px 64px rgba(0, 0, 0, 0.12);
+    --code-bg: #f0f0f3;
+  }
+  /* 深色主题：降饱和亮色变体，非简单反色 */
+  html[data-theme="dark"] {
+    --bg: #0d0d10;
+    --bg-alt: #16161a;
+    --text: #f2f2f5;
+    --text-2: #a1a1aa;
+    --text-3: #8a8a93;
+    --brand: #ff5c7f;
+    --brand-deep: #ff7d99;
+    --brand-soft: rgba(255, 92, 127, 0.14);
+    --line: rgba(255, 255, 255, 0.1);
+    --shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 10px 32px rgba(0, 0, 0, 0.45);
+    --card-bg: #1c1c21;
+    --nav-bg: rgba(16, 16, 20, 0.8);
+    --ghost-border: rgba(255, 255, 255, 0.22);
+    --ghost-hover-bg: rgba(255, 255, 255, 0.06);
+    --btn-gh-bg: #f2f2f5;
+    --btn-gh-hover: #ffffff;
+    --sep-color: rgba(255, 255, 255, 0.3);
+    --chip-bg: rgba(255, 255, 255, 0.07);
+    --track-bg: rgba(255, 255, 255, 0.12);
+    --lyric-done: #55555c;
+    --lyric-next: #8e8e93;
+    --mock-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    --code-bg: #23232a;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+                 "Helvetica Neue", "Microsoft YaHei", "Segoe UI", sans-serif;
+    background: var(--bg); color: var(--text);
+    font-size: 16px; line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+  ::selection { background: rgba(255, 45, 85, 0.15); }
+  a { color: var(--brand-deep); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+  .center { text-align: center; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    background: var(--code-bg); border-radius: 5px; padding: 1px 6px; font-size: 0.86em;
+  }
 
-    :root {
-      --bg-dark: #000;
-      --text-dark: #fff;
-      --text-secondary-dark: #8e8e93;
-      --primary-color: #ff2d55;
-      --primary-gradient: linear-gradient(135deg, #ff2d55, #ff375f);
-      --ios-glass-dark: rgba(20, 20, 20, 0.65);
-      --ios-border-dark: rgba(255, 255, 255, 0.08);
-      --border-radius-lg: 20px;
-      --border-radius-md: 12px;
-      --shadow-dark: 0 8px 30px rgba(0, 0, 0, 0.6);
-      --transition-speed: 0.3s;
-    }
+  /* ---- 导航 ---- */
+  .nav {
+    position: fixed; inset: 0 0 auto 0; z-index: 100; height: var(--nav-h);
+    background: var(--nav-bg);
+    -webkit-backdrop-filter: saturate(1.6) blur(18px); backdrop-filter: saturate(1.6) blur(18px);
+    border-bottom: 1px solid var(--line);
+  }
+  .nav-inner { max-width: 1080px; margin: 0 auto; padding: 0 24px; height: 100%; display: flex; align-items: center; gap: 28px; }
+  .logo { display: inline-flex; align-items: center; gap: 9px; font-weight: 700; font-size: 17px; color: var(--text); }
+  .logo:hover { text-decoration: none; }
+  /* 站点图标为白底不透明方图（黑胶圆盘占 229×241，四周留白），
+     故用圆形裁切 + 轻微放大去掉白边，深浅色下都不露白 */
+  .logo-mark {
+    width: 28px; height: 28px; border-radius: 50%; flex: none;
+    overflow: hidden; background: #000;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .logo-mark img {
+    width: 100%; height: 100%; display: block;
+    object-fit: cover; object-position: 49.6% 50.4%;
+    transform: scale(1.13);
+  }
+  .nav-links { display: flex; gap: 26px; margin-left: auto; align-items: center; }
+  .nav-links a { color: var(--text-2); font-size: 14px; }
+  .nav-links a:hover { color: var(--text); text-decoration: none; }
+  .nav-gh {
+    background: var(--btn-gh-bg); color: var(--bg) !important;
+    padding: 6px 15px; border-radius: 999px; font-size: 13.5px; font-weight: 600;
+  }
+  .nav-gh:hover { background: var(--btn-gh-hover); }
 
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-      -webkit-user-select: none;
-      user-select: none;
-    }
+  /* 主题切换 */
+  .theme-toggle {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 32px; height: 32px; border-radius: 50%;
+    border: 1px solid var(--line); background: transparent; color: var(--text-2);
+    cursor: pointer; flex: none;
+    transition: color 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+  }
+  .theme-toggle:hover { color: var(--text); border-color: var(--text-2); background: var(--ghost-hover-bg); }
+  .theme-toggle svg { width: 16px; height: 16px; display: none; }
+  html[data-theme="light"] .theme-toggle .i-sun { display: block; }
+  html[data-theme="dark"] .theme-toggle .i-moon { display: block; }
+  html[data-theme="system"] .theme-toggle .i-auto { display: block; }
 
-    body {
-      font-family: "SFPro-Regular", "PingFangSC-Regular", -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif;
-      background: var(--bg-dark);
-      color: var(--text-dark);
-      line-height: 1.5;
-      -webkit-font-smoothing: antialiased;
-      min-height: 100vh;
-      position: relative;
-    }
+  /* ---- 首屏 ---- */
+  .hero { padding: calc(var(--nav-h) + 76px) 0 48px; }
+  .hero-badge {
+    display: inline-block; font-size: 13px; font-weight: 600; color: var(--brand-deep);
+    background: var(--brand-soft); border-radius: 999px;
+    padding: 5px 16px; margin-bottom: 20px;
+  }
+  h1 { font-size: clamp(36px, 6.5vw, 64px); line-height: 1.12; letter-spacing: -0.015em; font-weight: 800; margin-bottom: 18px; }
+  .hero-sub { font-size: clamp(16px, 2.2vw, 19px); color: var(--text-2); max-width: 680px; margin: 0 auto 28px; }
+  .hero-cta { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 11px 26px; border-radius: 999px;
+    font-size: 15.5px; font-weight: 600; border: none; cursor: pointer;
+    transition: background 0.18s ease, transform 0.18s ease;
+  }
+  .btn:hover { text-decoration: none; transform: translateY(-1px); }
+  .btn-primary { background: var(--brand); color: #fff; }
+  .btn-primary:hover { background: var(--brand-deep); }
+  .btn-ghost { background: transparent; color: var(--text); border: 1.5px solid var(--ghost-border); }
+  .btn-ghost:hover { border-color: var(--text); background: var(--ghost-hover-bg); }
+  .hero-chips { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 26px; }
+  .chip {
+    font-size: 13px; color: var(--text-2); background: var(--chip-bg);
+    border-radius: 999px; padding: 4px 14px;
+  }
 
-    .am-background {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      z-index: -2;
-      background: radial-gradient(circle at 20% 30%, #1a1a1e, #000000);
-      filter: blur(28px) brightness(0.6);
-      transform: scale(1.1);
-    }
-    .am-background::after {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      background: rgba(0, 0, 0, 0.4);
-      backdrop-filter: blur(2px);
-    }
+  /* 产品界面示意 */
+  .mock {
+    margin: 52px auto 0; max-width: 920px;
+    border-radius: 18px; overflow: hidden; text-align: left;
+    background: var(--card-bg); border: 1px solid var(--line);
+    box-shadow: var(--mock-shadow);
+  }
+  .mock-bar {
+    height: 38px; background: var(--bg-alt); border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 7px; padding: 0 16px;
+  }
+  .mock-bar i { width: 10px; height: 10px; border-radius: 50%; }
+  .mock-bar i:nth-child(1) { background: #ff5f57; }
+  .mock-bar i:nth-child(2) { background: #febc2e; }
+  .mock-bar i:nth-child(3) { background: #28c840; }
+  .mock-url { margin-left: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 3px 12px; font-size: 12px; color: var(--text-2); }
+  .mock-body { display: grid; grid-template-columns: 190px 1fr; min-height: 350px; }
+  .mock-side { background: var(--bg-alt); border-right: 1px solid var(--line); padding: 18px 14px; font-size: 13px; color: var(--text-2); }
+  .mock-side b { display: block; color: var(--text); font-size: 14px; margin-bottom: 12px; }
+  .mock-side span { display: block; padding: 7px 10px; border-radius: 8px; margin-bottom: 2px; }
+  .mock-side span.on { background: var(--brand-soft); color: var(--brand-deep); font-weight: 600; }
+  .mock-main { padding: 24px 30px; display: flex; flex-direction: column; gap: 18px; }
+  .mock-cover-row { display: flex; gap: 24px; align-items: flex-end; flex-wrap: wrap; }
+  .mock-cover {
+    width: 140px; height: 140px; border-radius: 12px; flex: none;
+    background:
+      radial-gradient(120% 120% at 20% 15%, #ffd1dc 0%, transparent 55%),
+      radial-gradient(130% 130% at 85% 80%, #b98cff 0%, transparent 55%),
+      linear-gradient(135deg, #ff2d55, #7a1e5e);
+    box-shadow: 0 10px 26px rgba(122, 30, 94, 0.3);
+  }
+  .mock-meta { flex: 1; min-width: 180px; }
+  .mock-meta .t1 { font-size: 19px; font-weight: 700; }
+  .mock-meta .t2 { color: var(--text-2); font-size: 14px; margin: 3px 0 12px; }
+  .mock-btns { display: flex; gap: 8px; }
+  .mock-btns i {
+    width: 33px; height: 33px; border-radius: 50%; font-style: normal;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--ghost-hover-bg); color: var(--text); font-size: 12px; font-weight: 700;
+  }
+  .mock-btns i.play { background: var(--brand); color: #fff; }
+  .mock-progress { height: 5px; border-radius: 3px; background: var(--track-bg); }
+  .mock-progress b { display: block; height: 100%; width: 42%; border-radius: 3px; background: var(--brand); }
+  .mock-lyric { font-size: 15px; line-height: 2; }
+  .mock-lyric .done { color: var(--lyric-done); }
+  .mock-lyric .now { font-weight: 700; color: var(--brand-deep); }
+  .mock-lyric .next { color: var(--lyric-next); }
 
-    .intro-wrapper {
-      max-width: 1280px;
-      margin: 0 auto;
-      padding: 2rem 2rem 3rem;
-      position: relative;
-      z-index: 10;
-    }
+  /* ---- 分区 ---- */
+  section { padding: 88px 0; }
+  section.alt { background: var(--bg-alt); }
+  .sec-head { max-width: 700px; margin: 0 auto 48px; }
+  .sec-head h2 { font-size: clamp(26px, 4vw, 38px); font-weight: 800; letter-spacing: -0.01em; margin-bottom: 12px; }
+  .sec-head p { color: var(--text-2); font-size: 16.5px; }
 
-    /* 品牌胶囊、hero、特性网格等（略，完全保留原有设计） */
-    .intro-dynamic-brand { display: flex; justify-content: center; margin-bottom: 3rem; }
-    .brand-island { background: rgba(20,20,20,0.68); backdrop-filter: blur(18px) saturate(180%); border: 1px solid rgba(255,255,255,0.12); border-radius: 40px; padding: 12px 30px; display: inline-flex; align-items: center; gap: 16px; box-shadow: 0 18px 45px rgba(0,0,0,0.7); }
-    .brand-indicator { width: 10px; height: 10px; background: radial-gradient(circle at 30% 30%, #ff8a96, #ff2d55); border-radius: 50%; box-shadow: 0 0 15px var(--primary-color); animation: pulseGlow 2s infinite; }
-    @keyframes pulseGlow { 0%,100%{opacity:0.9;transform:scale(1);} 50%{opacity:0.5;transform:scale(0.8);} }
-    .brand-text { font-size: 1.2rem; font-weight: 600; color: rgba(255,255,255,0.95); }
-    .brand-version { font-size: 0.8rem; background: rgba(255,45,85,0.25); padding: 4px 12px; border-radius: 60px; color: rgba(255,255,255,0.8); border: 0.5px solid rgba(255,45,85,0.5); }
+  /* 功能卡片 */
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 20px; }
+  .card {
+    background: var(--card-bg); border-radius: var(--radius);
+    padding: 28px 26px; border: 1px solid var(--line); box-shadow: var(--shadow);
+  }
+  .card .ic {
+    width: 44px; height: 44px; border-radius: 11px; margin-bottom: 16px;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--brand-soft); color: var(--brand-deep);
+  }
+  .card .ic svg { width: 22px; height: 22px; }
+  .card h3 { font-size: 17.5px; font-weight: 700; margin-bottom: 8px; }
+  .card p { font-size: 14.5px; color: var(--text-2); }
 
-    .intro-hero { text-align: center; margin: 4rem 0 3rem; }
-    .intro-hero h1 { font-size: 5rem; font-weight: 700; font-family: "SFPro-Semibold", sans-serif; background: linear-gradient(145deg, #ffffff, #ffe3e8); -webkit-background-clip: text; -webkit-text-fill-color: transparent; text-shadow: 0 0 40px rgba(255,45,85,0.3); margin-bottom: 0.5rem; }
-    .intro-subhead { font-size: 1.6rem; color: rgba(255,255,255,0.65); }
-    .intro-description { font-size: 1.2rem; color: var(--text-secondary-dark); max-width: 600px; margin: 1.5rem auto; background: rgba(255,255,255,0.05); padding: 1.2rem 2rem; border-radius: 60px; backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,0.06); }
+  /* 平台 */
+  .plat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+  .plat { background: var(--card-bg); border-radius: var(--radius); border: 1px solid var(--line); padding: 28px 26px; box-shadow: var(--shadow); }
+  .plat .badge { display: inline-block; font-size: 12px; font-weight: 700; color: var(--brand-deep); background: var(--brand-soft); padding: 3px 12px; border-radius: 999px; margin-bottom: 14px; }
+  .plat h3 { font-size: 20px; font-weight: 800; margin-bottom: 4px; }
+  .plat .sub { color: var(--text-2); font-size: 13.5px; margin-bottom: 14px; }
+  .plat ul { list-style: none; }
+  .plat li { font-size: 14px; color: var(--text-2); padding: 5px 0 5px 22px; position: relative; }
+  .plat li::before { content: ""; position: absolute; left: 3px; top: 13px; width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
 
-    .intro-actions { display: flex; gap: 20px; justify-content: center; margin: 2.5rem 0 4rem; }
-    .btn { padding: 16px 40px; border-radius: 999px; font-weight: 600; font-size: 1.1rem; transition: all 0.25s; border: none; display: inline-flex; align-items: center; gap: 12px; backdrop-filter: blur(18px); text-decoration: none; }
-    .btn-primary { background: var(--primary-gradient); color: white; box-shadow: 0 15px 30px rgba(255,45,85,0.3); }
-    .btn-primary:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 22px 45px rgba(255,45,85,0.45); }
-    .btn-secondary { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); color: rgba(255,255,255,0.9); }
-    .btn-secondary:hover { background: rgba(255,255,255,0.15); transform: translateY(-4px); }
+  /* 桌面歌词 */
+  .lyrics-layout { display: grid; grid-template-columns: 1.05fr 1fr; gap: 32px; align-items: center; }
+  .lyrics-copy h3 { font-size: 22px; font-weight: 800; margin-bottom: 12px; }
+  .lyrics-copy > p { color: var(--text-2); font-size: 15.5px; margin-bottom: 18px; }
+  .feat-list { list-style: none; margin-bottom: 20px; }
+  .feat-list li { font-size: 14.5px; color: var(--text-2); padding: 6px 0 6px 26px; position: relative; }
+  .feat-list li svg { position: absolute; left: 0; top: 9px; width: 16px; height: 16px; color: var(--brand); }
+  .feat-list li b { color: var(--text); font-weight: 600; }
+  .dlp-window {
+    border-radius: 14px; border: 1px solid var(--line); overflow: hidden;
+    box-shadow: var(--mock-shadow);
+    background:
+      radial-gradient(120% 140% at 15% 10%, #2b3a67 0%, transparent 60%),
+      radial-gradient(120% 140% at 85% 85%, #5a2a55 0%, transparent 60%),
+      linear-gradient(135deg, #1a1c2c, #12121a);
+  }
+  .dlp-title {
+    height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 12px;
+    background: rgba(255, 255, 255, 0.06); border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .dlp-title i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255, 255, 255, 0.28); }
+  .dlp-title span { margin-left: 8px; font-size: 11.5px; color: rgba(255, 255, 255, 0.55); }
+  .dlp-body { padding: 30px 26px 34px; text-align: center; }
+  .dlp-line { font-size: 19px; font-weight: 700; line-height: 1.9; color: rgba(255, 255, 255, 0.34); }
+  .dlp-line.now { font-size: 23px; color: #fff; }
+  .dlp-line .filled { color: #fff; }
+  .dlp-line.now .pending { color: rgba(255, 255, 255, 0.4); }
+  .dlp-line .bg { display: block; font-size: 14px; font-weight: 500; color: rgba(255, 255, 255, 0.5); margin-top: -2px; }
+  .dlp-foot { margin-top: 18px; font-size: 12px; color: rgba(255, 255, 255, 0.45); }
 
-    .features-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px,1fr)); gap: 28px; margin: 5rem 0; }
-    .feature-card { background: var(--ios-glass-dark); backdrop-filter: blur(22px) saturate(180%); border: 1px solid var(--ios-border-dark); border-radius: 28px; padding: 2rem 1.8rem; transition: all 0.25s; box-shadow: 0 15px 40px rgba(0,0,0,0.45); }
-    .feature-card:hover { background: rgba(35,35,40,0.75); border-color: rgba(255,45,85,0.25); transform: translateY(-6px); }
-    .feature-icon { font-size: 2.4rem; color: var(--primary-color); margin-bottom: 1.3rem; background: rgba(255,45,85,0.1); width: 70px; height: 70px; display: flex; align-items: center; justify-content: center; border-radius: 18px; border: 1px solid rgba(255,45,85,0.25); }
+  /* 技术表 */
+  .tech-table { width: 100%; border-collapse: collapse; background: var(--card-bg); border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); }
+  .tech-table th, .tech-table td { text-align: left; padding: 13px 22px; font-size: 14.5px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .tech-table tr:last-child td { border-bottom: none; }
+  .tech-table th { background: var(--bg-alt); font-size: 13px; letter-spacing: 0.05em; color: var(--text-2); }
+  .tech-table td:first-child { font-weight: 700; white-space: nowrap; }
+  .tech-table td:last-child { color: var(--text-2); }
 
-    .showcase-section { display: flex; flex-wrap: wrap; gap: 35px; margin: 6rem 0; align-items: center; background: rgba(25,25,30,0.35); backdrop-filter: blur(20px); border-radius: 48px; padding: 3rem; border: 1px solid rgba(255,255,255,0.06); }
-    .showcase-album { flex: 0 0 220px; height: 220px; border-radius: 16px; background: linear-gradient(145deg, #3a3a44, #1e1e22); display: flex; align-items: center; justify-content: center; box-shadow: 0 30px 60px rgba(0,0,0,0.6); }
-    .showcase-album i { font-size: 6rem; color: rgba(255,255,255,0.2); }
-    .showcase-lyrics { flex: 1; min-width: 260px; }
-    .lyric-line { font-size: 1.8rem; font-weight: 600; color: rgba(255,255,255,0.25); margin-bottom: 0.8rem; }
-    .lyric-highlight { color: white; text-shadow: 0 0 10px rgba(255,45,85,0.6); }
-    .word-demo { display: inline-block; position: relative; white-space: pre; color: rgba(255,255,255,0.35); }
-    .word-demo::after { content: attr(data-text); position: absolute; left: 0; top: 0; width: 70%; overflow: hidden; white-space: pre; color: white; }
-    .island-mock { background: rgba(20,20,20,0.7); backdrop-filter: blur(18px); border-radius: 50px; padding: 0.9rem 1.8rem; display: inline-flex; align-items: center; gap: 20px; border: 1px solid rgba(255,255,255,0.1); margin-top: 1.5rem; }
+  /* 社区 */
+  .community-box { background: var(--card-bg); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 36px 34px; max-width: 820px; margin: 0 auto; }
+  .community-box p { color: var(--text-2); font-size: 15.5px; margin-bottom: 14px; }
+  .community-box p:last-child { margin-bottom: 0; }
 
-    .tech-badge { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin: 3rem 0; }
-    .badge { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 100px; padding: 8px 22px; font-size: 0.9rem; color: rgba(255,255,255,0.8); backdrop-filter: blur(10px); }
+  /* CTA */
+  .end-cta {
+    background: linear-gradient(135deg, #2a2a33, #3d1a2e 65%, #4d1c35);
+    border-radius: 22px; color: #fff;
+    padding: clamp(40px, 6vw, 64px) 32px; text-align: center;
+  }
+  .end-cta h2 { font-size: clamp(24px, 3.6vw, 34px); font-weight: 800; margin-bottom: 10px; }
+  .end-cta p { color: rgba(255, 255, 255, 0.7); font-size: 16px; margin-bottom: 26px; }
 
-    .intro-footer { margin-top: 6rem; padding-top: 3rem; border-top: 1px solid rgba(255,255,255,0.06); display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; color: rgba(255,255,255,0.5); }
-    .footer-links a { color: rgba(255,255,255,0.7); text-decoration: none; display: inline-flex; align-items: center; gap: 8px; transition: color 0.2s; }
-    .footer-links a:hover { color: var(--primary-color); }
+  /* 页脚 */
+  footer { background: var(--bg-alt); padding: 52px 0 56px; margin-top: 96px; }
+  .foot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 28px; margin-bottom: 36px; }
+  .foot-grid h4 { font-size: 13px; letter-spacing: 0.06em; color: var(--text-2); margin-bottom: 12px; font-weight: 600; }
+  .foot-grid a { display: block; color: var(--text); font-size: 14px; padding: 4px 0; }
+  .foot-legal-links { margin-bottom: 14px; font-size: 13.5px; }
+  .foot-legal-links a { color: var(--text-2); }
+  .foot-legal-links a:hover { color: var(--text); }
+  .foot-legal-links .sep { margin: 0 10px; color: var(--sep-color); }
+  .foot-legal { border-top: 1px solid var(--line); padding-top: 22px; font-size: 12.5px; color: var(--text-2); line-height: 1.9; }
 
-    @media (max-width: 768px) {
-      .intro-wrapper { padding: 1rem 1.5rem; }
-      .intro-hero h1 { font-size: 3.6rem; }
-    }
-
-    /* ===== 新增：全局毛玻璃模态框 ===== */
-    .modal-overlay {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      background: rgba(0, 0, 0, 0.65);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 10000;
-      opacity: 0;
-      visibility: hidden;
-      transition: all var(--transition-speed) ease;
-    }
-    .modal-overlay.active {
-      opacity: 1;
-      visibility: visible;
-    }
-    .modal-card {
-      background: rgba(22, 22, 25, 0.85);
-      backdrop-filter: blur(28px) saturate(180%);
-      -webkit-backdrop-filter: blur(28px) saturate(180%);
-      border: 1px solid rgba(255,255,255,0.12);
-      border-radius: 32px;
-      padding: 32px;
-      max-width: 480px;
-      width: 90%;
-      box-shadow: 0 35px 90px rgba(0,0,0,0.75);
-      color: white;
-      transform: translateY(20px);
-      transition: transform 0.3s ease;
-    }
-    .modal-overlay.active .modal-card {
-      transform: translateY(0);
-    }
-    .modal-title {
-      font-size: 24px;
-      font-weight: 700;
-      color: var(--primary-color);
-      margin-bottom: 16px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    .modal-body {
-      font-size: 16px;
-      line-height: 1.6;
-      color: rgba(255,255,255,0.9);
-      margin-bottom: 28px;
-    }
-    .modal-actions {
-      display: flex;
-      gap: 16px;
-      justify-content: flex-end;
-    }
-    .modal-btn {
-      padding: 12px 28px;
-      border-radius: 999px;
-      border: none;
-      font-weight: 600;
-      font-size: 15px;
-      cursor: pointer;
-      transition: all 0.2s;
-      backdrop-filter: blur(12px);
-    }
-    .btn-confirm {
-      background: var(--primary-gradient);
-      color: white;
-      box-shadow: 0 10px 25px rgba(255,45,85,0.35);
-    }
-    .btn-cancel {
-      background: rgba(255,255,255,0.08);
-      border: 1px solid rgba(255,255,255,0.15);
-      color: rgba(255,255,255,0.9);
-    }
-    .modal-btn:hover {
-      transform: translateY(-2px);
-    }
-
-    /* 倒计时进度条模块 */
-    .countdown-container {
-      position: fixed;
-      bottom: 30px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: rgba(18, 18, 20, 0.85);
-      backdrop-filter: blur(28px);
-      border: 1px solid rgba(255,255,255,0.1);
-      border-radius: 60px;
-      padding: 18px 32px;
-      display: flex;
-      align-items: center;
-      gap: 28px;
-      z-index: 10001;
-      box-shadow: 0 20px 50px rgba(0,0,0,0.7);
-      transition: opacity 0.3s;
-    }
-    .countdown-text {
-      display: flex;
-      flex-direction: column;
-    }
-    .countdown-label {
-      font-size: 14px;
-      color: rgba(255,255,255,0.6);
-      margin-bottom: 4px;
-    }
-    .progress-bar-bg {
-      width: 200px;
-      height: 8px;
-      background: rgba(255,255,255,0.12);
-      border-radius: 12px;
-      overflow: hidden;
-    }
-    .progress-fill {
-      height: 100%;
-      width: 100%;
-      background: var(--primary-gradient);
-      border-radius: 12px;
-      transition: width 0.1s linear;
-    }
-    .stop-btn {
-      background: rgba(255,45,85,0.2);
-      border: 1px solid rgba(255,45,85,0.3);
-      color: white;
-      padding: 10px 26px;
-      border-radius: 40px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-    .stop-btn:hover {
-      background: rgba(255,45,85,0.35);
-      border-color: rgba(255,45,85,0.6);
-    }
-    @media (max-width: 600px) {
-      .countdown-container {
-        flex-direction: column;
-        width: 90%;
-        padding: 20px;
-        gap: 16px;
-      }
-      .progress-bar-bg { width: 100%; }
-    }
-  </style>
+  /* 响应式 */
+  @media (max-width: 860px) {
+    .lyrics-layout { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 760px) {
+    section { padding: 60px 0; }
+    .nav-links a:not(.nav-gh) { display: none; }
+    .mock-body { grid-template-columns: 1fr; }
+    .mock-side { display: none; }
+    .hero { padding-top: calc(var(--nav-h) + 52px); }
+    .tech-table th, .tech-table td { padding: 11px 14px; font-size: 13.5px; }
+    .tech-table td:first-child { white-space: normal; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .btn { transition: none; }
+    .btn:hover { transform: none; }
+    .theme-toggle { transition: none; }
+  }
+</style>
+<script>
+  // 首帧渲染前应用主题，避免夜间白屏闪烁
+  (function () {
+    var saved = null;
+    try { saved = localStorage.getItem("harmonia-theme"); } catch (e) {}
+    var mode = (saved === "light" || saved === "dark" || saved === "system") ? saved : "system";
+    var dark = mode === "dark" ||
+      (mode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.setAttribute("data-theme", mode);
+    document.documentElement.style.colorScheme = dark ? "dark" : "light";
+  })();
+</script>
 </head>
 <body>
-  <div class="am-background"></div>
 
-  <!-- 原有介绍页内容（简略展示，完整内容请见原始文件） -->
-  <div class="intro-wrapper">
-    <div class="intro-dynamic-brand">
-      <div class="brand-island">
-        <span class="brand-indicator"></span>
-        <span class="brand-text">Harmonia</span>
-        <span class="brand-version">v3.0</span>
-      </div>
-    </div>
-    <div class="intro-hero">
-      <h1>Harmonia</h1>
-      <div class="intro-subhead">歌词跃然灵动 · 音乐浑然一体</div>
-      <div class="intro-description">
-        <i class="fas fa-music" style="color: #ff2d55; margin-right: 8px;"></i>
-        一个美观易用的在线音乐播放器 — 歌词显示、播放列表、多主题。
-      </div>
-      <div class="intro-actions">
-        <a class="btn btn-primary" href="https://harmoniamusicplayer.dpdns.org/main.html" target="_blank">
-          <i class="fas fa-rocket"></i> 快速直达
-        </a>
-        <a class="btn btn-secondary" onclick="alert('核心特性：逐字歌词｜灵动岛搜索｜拖拽排序｜桌面歌词｜AI翻译');">
-          <i class="fas fa-magic"></i> 探索功能
-        </a>
-      </div>
-    </div>
-    <!-- 特性网格、展示区等略，保持与原介绍页一致 -->
-    <div class="features-grid">
-      <!-- Apple Music 风格歌词 -->
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fas fa-align-left"></i></div>
-        <h3>Apple Music 歌词</h3>
-        <p>沉浸式滚动歌词，高亮行优雅居中，支持点击跳转。适配移动全屏歌词模式，营造纯粹聆听氛围。</p>
-      </div>
-      <!-- 灵动岛全局搜索 -->
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fas fa-magnifying-glass"></i></div>
-        <h3>灵动岛 · 搜索</h3>
-        <p>点击顶部灵动岛即展开完整搜索面板，支持分页、一键加歌、收藏。交互细腻，效率与美感并存。</p>
-      </div>
-      <!-- 逐字歌词 (KTV) -->
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fas fa-microchip"></i></div>
-        <h3>逐字歌词 · 精准高亮</h3>
-        <p>优先从网易云获取 yrc 逐字歌词，单字/词渐进填充，媲美专业K歌应用。无逐字歌词时智能回退。</p>
-      </div>
-      <!-- 智能翻译 + GLM 联动 -->
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fas fa-language"></i></div>
-        <h3>AI 歌词翻译</h3>
-        <p>集成 GLM-4-Flashx 大模型，智能检测外语歌词，仅翻译无译版或强制翻译，API 令牌自由配置。</p>
-      </div>
-      <!-- 播放列表 & 拖拽排序 -->
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fas fa-grip-vertical"></i></div>
-        <h3>拖拽排序 · 智能管理</h3>
-        <p>侧拉抽屉内支持自定义拖拽排序（该功能目前已移除）、A-Z 快速整理，三种视图（播放列表/收藏/历史），全键盘高效操作。</p>
-      </div>
-      <!-- 桌面歌词 & 多屏协同 -->
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fas fa-desktop"></i></div>
-        <h3>桌面歌词 · WebSocket</h3>
-        <p>通过 WebSocket 连接本地歌词工具，实时发送歌词与进度。打造专属听歌环境，跨屏体验。</p>
-      </div>
-      <!-- 主题切换 · 深色/浅色 -->
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fas fa-palette"></i></div>
-        <h3>双主题 · 随境而变</h3>
-        <p>细腻的深色/浅色模式，适配 Apple 风格毛玻璃。所有卡片、按钮、滑块同步变换，保护双眼。</p>
-      </div>
-      <!-- 专辑封面3D & 模糊背景 -->
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fas fa-image"></i></div>
-        <h3>封面3D · 氛围背景</h3>
-        <p>专辑封面支持鼠标悬停 3D 旋转，背景实时提取封面色彩并生成模糊层，沉浸感拉满。</p>
-      </div>
-    </div>
-
-    <!-- 技术徽章 / 特性标签 -->
-    <div class="tech-badge">
-      <span class="badge"><i class="fas fa-bolt"></i> 网易云音乐源</span>
-      <span class="badge"><i class="fas fa-cubes"></i> 内置CORS代理轮询</span>
-      <span class="badge"><i class="fas fa-arrows-spread"></i> 播放顺序(循环/随机/单曲)</span>
-      <span class="badge"><i class="fas fa-volume"></i> 音量记忆</span>
-      <span class="badge"><i class="fas fa-share-nodes"></i> 歌单导入/导出</span>
-      <span class="badge"><i class="fas fa-floppy-disk"></i> 壁纸保存</span>
-    </div>
-
-     <!-- ===== 全新页脚：GitHub 仓库 + 在线直达 ===== -->
-    <div class="intro-footer">
-      <div class="footer-copyright">
-        <i class="far fa-copyright" style="font-size: 0.9rem;"></i> 2026 Harmonia · 让音乐触手可即
-      </div>
-      <div class="footer-links">
-        <!-- GitHub 仓库 -->
-        <a href="https://github.com/beststoryilove/Harmonia-MusicPlayer" target="_blank" rel="noopener noreferrer">
-          <i class="fab fa-github"></i> GitHub
-        </a>
-        <!-- 在线直达链接（与按钮相同） -->
-        <a href="https://harmoniamusicplayer.dpdns.org/main.html" target="_blank" rel="noopener noreferrer">
-          <i class="fas fa-external-link-alt"></i> 在线直达
-        </a>
-        <a href="https://harmoniamusicplayer.dpdns.org/privacy.html" target="_blank" rel="noopener noreferrer">
-          <i class="fa fa-shield-halved"></i> 隐私政策
-        </a>
-        <a href="https://harmoniamusicplayer.dpdns.org/agreement.html" target="_blank" rel="noopener noreferrer">
-          <i class="fa fa-address-book"></i> 用户协议
-        </a>
-      </div>
+<nav class="nav" aria-label="主导航">
+  <div class="nav-inner">
+    <a class="logo" href="#top"><span class="logo-mark"><img src="https://harmoniamusicplayer.dpdns.org/favicon.ico" alt="Harmonia 图标" width="28" height="28"/></span>Harmonia</a>
+    <div class="nav-links">
+      <a href="#features">核心功能</a>
+      <a href="#platforms">全平台</a>
+      <a href="#lyrics">桌面歌词</a>
+      <a href="#tech">技术架构</a>
+      <button id="themeToggle" class="theme-toggle" type="button" aria-label="切换主题" title="浅色 / 深色 / 跟随系统">
+        <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"/></svg>
+        <svg class="i-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" stroke="none"/><path d="M12 3a9 9 0 0 0 0 18"/></svg>
+      </button>
+      <a class="nav-gh" href="https://github.com/beststoryilove/Harmonia-MusicPlayer" target="_blank" rel="noopener">GitHub</a>
     </div>
   </div>
+</nav>
 
-  <!-- ===== 模态框：首次访问询问 ===== -->
-  <div class="modal-overlay" id="firstVisitModal">
-    <div class="modal-card">
-      <div class="modal-title">
-        <i class="fas fa-bolt" style="color: #ff2d55;"></i> 欢迎使用 Harmonia
-      </div>
-      <div class="modal-body">
-        您正在访问 Harmonia 介绍页。<br><br>
-        <strong>后续访问该域名时是否直接跳转至播放器主体？</strong><br>
-        （您可在每次跳转前取消）
-      </div>
-      <div class="modal-actions">
-        <button class="modal-btn btn-cancel" id="firstVisitCancel">暂不设置</button>
-        <button class="modal-btn btn-confirm" id="firstVisitConfirm">同意并继续</button>
-      </div>
+<header class="hero center" id="top">
+  <div class="wrap">
+    <span class="hero-badge">开源 · 纯前端 · 三端覆盖</span>
+    <h1>让音乐触手可即</h1>
+    <p class="hero-sub">
+      Harmonia 是一个开源的在线音乐播放器，支持网易云音乐与酷狗音乐双音源，
+      提供 AMLL 逐字歌词、AutoMix 智能混音与十段均衡器。同一份 Web 源码构建出网页、桌面与移动三端，
+      另有独立的桌面歌词程序把歌词浮在桌面上。
+    </p>
+    <div class="hero-cta">
+      <a class="btn btn-primary" href="https://harmoniamusicplayer.dpdns.org/main.html" target="_blank" rel="noopener">在线体验</a>
+      <a class="btn btn-ghost" href="https://github.com/beststoryilove/Harmonia-MusicPlayer" target="_blank" rel="noopener">访问 GitHub 仓库</a>
     </div>
-  </div>
-
-  <!-- ===== 模态框：取消跳转后二次询问 ===== -->
-  <div class="modal-overlay" id="cancelRedirectModal">
-    <div class="modal-card">
-      <div class="modal-title">
-        <i class="fas fa-question-circle" style="color: #ff2d55;"></i> 您取消了自动跳转
-      </div>
-      <div class="modal-body">
-        您刚刚取消了自动跳转。<br><br>
-        <strong>后续访问该域名时是否直接跳转至播放器主体？</strong>
-      </div>
-      <div class="modal-actions">
-        <button class="modal-btn btn-cancel" id="cancelRedirectNo">不跳转</button>
-        <button class="modal-btn btn-confirm" id="cancelRedirectYes">启用跳转</button>
-      </div>
+    <div class="hero-chips" aria-label="技术要点">
+      <span class="chip">HTML / CSS / Vanilla JS</span>
+      <span class="chip">运行时零依赖</span>
+      <span class="chip">AMLL 歌词引擎</span>
+      <span class="chip">Web Audio API</span>
+      <span class="chip">Electron + Capacitor</span>
     </div>
-  </div>
 
-  <!-- ===== 倒计时跳转提示 ===== -->
-  <div id="countdownPanel" style="display: none;">
-    <div class="countdown-container">
-      <div class="countdown-text">
-        <span class="countdown-label"><i class="fas fa-hourglass-half"></i> 5秒后自动跳转至播放器</span>
-        <div class="progress-bar-bg">
-          <div class="progress-fill" id="countdownProgress" style="width: 100%;"></div>
+    <div class="mock" role="img" aria-label="Harmonia 播放器界面示意：左侧为资料库导航，右侧为专辑封面、播放控件与逐字歌词区域">
+      <div class="mock-bar" aria-hidden="true">
+        <i></i><i></i><i></i>
+        <span class="mock-url">Harmonia · 正在播放</span>
+      </div>
+      <div class="mock-body" aria-hidden="true">
+        <div class="mock-side">
+          <b>资料库</b>
+          <span class="on">播放列表</span>
+          <span>我的收藏</span>
+          <span>播放历史</span>
+          <span>我的歌单</span>
+          <span>排行榜</span>
+          <span>私人 FM</span>
+        </div>
+        <div class="mock-main">
+          <div class="mock-cover-row">
+            <div class="mock-cover"></div>
+            <div class="mock-meta">
+              <div class="t1">Harmonia</div>
+              <div class="t2">让音乐触手可即</div>
+              <div class="mock-btns"><i>⏮</i><i class="play">▶</i><i>⏭</i><i>≡</i></div>
+            </div>
+          </div>
+          <div class="mock-progress"><b></b></div>
+          <div class="mock-lyric">
+            <div class="done">让每一次播放都成为享受</div>
+            <div class="now">简洁、优雅、畅听</div>
+            <div class="next">逐字歌词由 AMLL 引擎驱动</div>
+          </div>
         </div>
       </div>
-      <button class="stop-btn" id="stopRedirectBtn">
-        <i class="fas fa-stop-circle"></i> 停止跳转
-      </button>
     </div>
   </div>
+</header>
 
-  <script>
-    (function() {
-      'use strict';
+<section id="features">
+  <div class="wrap">
+    <div class="sec-head center">
+      <h2>核心功能</h2>
+      <p>覆盖播放、歌词、音效与内容发现的完整听歌流程。</p>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+        <h3>双音源播放</h3>
+        <p>聚合网易云音乐与酷狗音乐，自由切换。酷狗音质提供 128k、320k、FLAC 无损与高解析无损多档，高档请求失败自动回退，避免播放中断。</p>
+      </div>
+      <div class="card">
+        <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v4l2 2"/><circle cx="12" cy="12" r="9"/></svg></div>
+        <h3>AMLL 逐字歌词</h3>
+        <p>内置 AMLL 引擎（core 0.6.0 / lyric 1.1.0）实现逐字填充，支持对唱、背景人声、翻译与罗马音显示，兼容 LRC、YRC、QRC、KRC、TTML 等格式。</p>
+      </div>
+      <div class="card">
+        <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h3l2-6 4 12 3-9 2 3h4"/></svg></div>
+        <h3>AutoMix 智能混音</h3>
+        <p>缓存命中时以 DJ 式过渡接歌：变速保音高对齐节拍、在乐句边界切入、EQ 分频混合，让两首歌之间的衔接自然顺滑。</p>
+      </div>
+      <div class="card">
+        <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v3M8 8v9M12 4v14M16 9v7M20 11v5"/></svg></div>
+        <h3>十段均衡器与 3D 丽音</h3>
+        <p>Web Audio API 实时处理，覆盖 31Hz 至 16kHz 十个频段，内置 13 种预设。另有哈斯展宽的 3D 丽音，右声道延时约 25ms 展宽声场，不改动音频内容。</p>
+      </div>
+      <div class="card">
+        <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M8 12h8M12 8v8"/></svg></div>
+        <h3>灵动岛与胶囊菜单</h3>
+        <p>顶部灵动岛折叠显示播放状态，点击展开搜索面板与热搜词。底部胶囊菜单常驻常用入口，长按可拖动重排，松手自动吸附。</p>
+      </div>
+      <div class="card">
+        <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l18-7-7 18-2.5-7.5L3 11z"/></svg></div>
+        <h3>发现音乐</h3>
+        <p>提供 55 个官方排行榜、私人 FM 与每日推荐，支持基于当前歌曲的相似推荐与歌曲评论浏览。电台会话不改动你的播放列表，可随时返回原列表。</p>
+      </div>
+      <div class="card">
+        <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></div>
+        <h3>分享卡片</h3>
+        <p>内置歌词签名、封面海报、黑胶三套模板，尺寸从 1080×1080 到 1080×1920，可复制到剪贴板或直接下载。歌词签名会随播放位置逐字填充。</p>
+      </div>
+      <div class="card">
+        <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 7a5 5 0 1 0 5 5"/><circle cx="12" cy="12" r="1"/></svg></div>
+        <h3>液态玻璃界面</h3>
+        <p>界面采用液态玻璃质感，背景随专辑封面主色动态变化。新旧两套玻璃材质可切换，播放器布局提供经典与 Apple Music 两种风格。</p>
+      </div>
+      <div class="card">
+        <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></div>
+        <h3>快捷键与响应式</h3>
+        <p>空格播放暂停、方向键切歌与音量、L 切换歌词、S 聚焦搜索等十余个快捷键。界面适配桌面、平板与手机，移动端提供全屏歌词模式。</p>
+      </div>
+    </div>
+  </div>
+</section>
 
-      // ---------- 常量与配置 ----------
-      const REDIRECT_KEY = 'harmonia_redirect_preference'; // true = 启用自动跳转
-      const TARGET_URL = '/main.html';                     // 跳转目标（相对于域名根）
-      const COUNTDOWN_SECONDS = 5;                         // 倒计时秒数
+<section class="alt" id="platforms">
+  <div class="wrap">
+    <div class="sec-head center">
+      <h2>三端覆盖</h2>
+      <p>桌面端与移动端共用同一份 Web 源码，构建时自动同步，一处修改、全端生效。</p>
+    </div>
+    <div class="plat-grid">
+      <div class="plat">
+        <span class="badge">无需安装</span>
+        <h3>Web 端</h3>
+        <p class="sub">浏览器直接访问</p>
+        <ul>
+          <li>纯前端实现，无后端依赖</li>
+          <li>静态托管即可部署，无需构建</li>
+          <li>适配桌面、平板与手机</li>
+          <li>Mini 播放器与画中画歌词</li>
+        </ul>
+      </div>
+      <div class="plat">
+        <span class="badge">Windows · macOS · Linux</span>
+        <h3>桌面端</h3>
+        <p class="sub">基于 Electron 构建</p>
+        <ul>
+          <li>提供 NSIS、dmg、AppImage 安装包</li>
+          <li>自绘窗口栏，登录状态跨重启保留</li>
+          <li>原生置顶窗口承载迷你播放器与歌词</li>
+          <li>外部链接经系统浏览器打开</li>
+        </ul>
+      </div>
+      <div class="plat">
+        <span class="badge">Android · iOS</span>
+        <h3>移动端</h3>
+        <p class="sub">基于 Capacitor 构建</p>
+        <ul>
+          <li>Android 提供签名 APK</li>
+          <li>iOS 工程随仓库提供，需 Mac 构建</li>
+          <li>触屏拖拽排序与长按菜单</li>
+          <li>移动端自动降级高开销视觉效果</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
 
-      // ---------- DOM 元素 ----------
-      const firstVisitModal = document.getElementById('firstVisitModal');
-      const cancelModal = document.getElementById('cancelRedirectModal');
-      const countdownPanel = document.getElementById('countdownPanel');
-      const countdownProgress = document.getElementById('countdownProgress');
-      const stopBtn = document.getElementById('stopRedirectBtn');
+<section id="lyrics">
+  <div class="wrap">
+    <div class="sec-head center">
+      <h2>桌面歌词</h2>
+      <p>独立程序，与播放器通过 WebSocket 实时同步，把逐字歌词浮在桌面上。</p>
+    </div>
+    <div class="lyrics-layout">
+      <div class="lyrics-copy">
+        <h3>Harmonia 桌面歌词 · Next</h3>
+        <p>
+          播放器把歌曲、歌词与播放进度推送给桌面歌词程序，由它在无边框置顶窗口里逐字渲染。
+          播放器端一行代码都不用改即可接入。
+        </p>
+        <ul class="feat-list">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
+            <b>完整 TTML 进阶形态</b>：对唱多声部着色与左右分区、背景人声独立副行、重叠时间轴同时活跃
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
+            <b>运行时零第三方依赖</b>：WebSocket 服务端为自研 RFC 6455 实现，核心逻辑可直接在 node:test 中驱动
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
+            <b>本机时钟外推</b>：位置由桌面端自行推进并对网络抖动分级处理，规避进度回跳与逐字填充跳变
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
+            <b>握手阶段校验来源</b>：Origin 白名单加恒定时间 token 比较，默认拒绝浏览器来源与公网来源
+          </li>
+        </ul>
+        <p style="margin-bottom:0">
+          歌词来源为 LRC 时无法表达声部，多声部能力会自动降级为单行显示。
+        </p>
+      </div>
+      <div class="dlp-window" role="img" aria-label="桌面歌词窗口示意：置顶透明窗口中逐字填充当前歌词行，下方附着背景人声行">
+        <div class="dlp-title" aria-hidden="true">
+          <i></i><i></i><i></i>
+          <span>Harmonia 桌面歌词 · 置顶</span>
+        </div>
+        <div class="dlp-body" aria-hidden="true">
+          <div class="dlp-line">让每一次播放都成为享受</div>
+          <div class="dlp-line now"><span class="filled">简洁、优</span><span class="pending">雅、畅听</span></div>
+          <div class="dlp-line">逐字歌词由 AMLL 引擎驱动<span class="bg">（背景人声 · 独立副行）</span></div>
+          <div class="dlp-foot">ws://127.0.0.1:8765 · 已连接</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
 
-      // ---------- 工具函数 ----------
-      function getPreference() {
-        const val = localStorage.getItem(REDIRECT_KEY);
-        if (val === null) return null;        // 未设置
-        return val === 'true';                // 布尔值
-      }
+<section class="alt" id="tech">
+  <div class="wrap">
+    <div class="sec-head center">
+      <h2>技术架构</h2>
+      <p>基于浏览器原生能力构建，不依赖框架与运行时。</p>
+    </div>
+    <table class="tech-table">
+      <caption class="sr-only">Harmonia 技术架构清单</caption>
+      <thead><tr><th scope="col">类别</th><th scope="col">技术方案</th></tr></thead>
+      <tbody>
+        <tr><td>界面</td><td>HTML5 与 CSS3，Backdrop Filter 实现毛玻璃质感，液态玻璃折射层在桌面 Chromium 启用、其余环境自动降级</td></tr>
+        <tr><td>脚本</td><td>Vanilla JavaScript（ES6+），运行时零依赖，无打包步骤</td></tr>
+        <tr><td>歌词引擎</td><td>AMLL core 0.6.0 与 lyric 1.1.0，本地内置 bundle，经 esbuild 构建，JS 与 CSS 需同版本</td></tr>
+        <tr><td>音频处理</td><td>Web Audio API：十段均衡器、AutoMix 智能混音、3D 丽音；均衡器目前仅对网易云音源生效</td></tr>
+        <tr><td>桌面扩展</td><td>Picture-in-Picture API；桌面歌词经 WebSocket 独立程序同步</td></tr>
+        <tr><td>多端打包</td><td>Electron 33（桌面）、Capacitor（移动），构建前自动同步 Web 资源</td></tr>
+        <tr><td>质量保障</td><td>零依赖 node 测试套件，覆盖歌词解析、播放队列、模态窗口、图标覆盖等关键路径</td></tr>
+        <tr><td>字体与图标</td><td>PingFang SC、SF Pro 字体，Font Awesome 图标按实际用到的字形裁剪成子集</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
 
-      function setPreference(enable) {
-        localStorage.setItem(REDIRECT_KEY, enable.toString());
-      }
+<section id="community">
+  <div class="wrap">
+    <div class="sec-head center">
+      <h2>开源与社区</h2>
+      <p>项目基于 MIT 协议开源，欢迎参与共建。</p>
+    </div>
+    <div class="community-box">
+      <p>
+        Harmonia 基于 <a href="https://github.com/beststoryilove/Harmonia-MusicPlayer" target="_blank" rel="noopener">GitHub</a> 开源，
+        可以通过 Issue 反馈问题，或提交 Pull Request 参与共建；也可以加入
+        <a href="https://qm.qq.com/q/p4WYBXFGNO" target="_blank" rel="noopener">QQ 群</a> 参与交流，
+        或关注<a href="https://azalkmin.abrdns.com" target="_blank" rel="noopener">官方博客</a>了解项目动态。
+      </p>
+      <p>
+        项目开发过程中，ChatGPT、DeepSeek、Gemini、Grok、Qwen 等多个 AI 模型参与了代码编写、架构设计与功能实现。
+        歌词渲染基于开源项目 <a href="https://github.com/amll-dev/applemusic-like-lyrics" target="_blank" rel="noopener">AMLL</a>，
+        音乐数据来自网易云音乐、酷狗音乐与 GD 音乐台的公开接口，在此一并致谢。
+      </p>
+    </div>
+  </div>
+</section>
 
-      function clearPreference() {
-        localStorage.removeItem(REDIRECT_KEY);
-      }
+<section>
+  <div class="wrap">
+    <div class="end-cta">
+      <h2>开始使用 Harmonia</h2>
+      <p>在线直接体验，或访问 GitHub 仓库获取源码与安装包。</p>
+      <a class="btn btn-primary" href="https://harmoniamusicplayer.dpdns.org/main.html" target="_blank" rel="noopener">在线体验</a>
+    </div>
+  </div>
+</section>
 
-      // 显示模态框（通用）
-      function showModal(modal) {
-        if (modal) modal.classList.add('active');
-      }
-      function hideModal(modal) {
-        if (modal) modal.classList.remove('active');
-      }
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <h4>产品</h4>
+        <a href="#features">核心功能</a>
+        <a href="#platforms">三端覆盖</a>
+        <a href="#tech">技术架构</a>
+      </div>
+      <div>
+        <h4>生态</h4>
+        <a href="#lyrics">桌面歌词</a>
+        <a href="#features">分享卡片</a>
+        <a href="#features">AutoMix 智能混音</a>
+      </div>
+      <div>
+        <h4>资源</h4>
+        <a href="https://github.com/beststoryilove/Harmonia-MusicPlayer" target="_blank" rel="noopener">GitHub 仓库</a>
+        <a href="https://github.com/amll-dev/applemusic-like-lyrics" target="_blank" rel="noopener">AMLL 歌词引擎</a>
+        <a href="https://github.com/MakcRe/KuGouMusicApi" target="_blank" rel="noopener">酷狗音乐 API</a>
+        <a href="https://music-api.gdstudio.xyz" target="_blank" rel="noopener">GD 音乐台 API</a>
+      </div>
+      <div>
+        <h4>社区</h4>
+        <a href="https://azalkmin.abrdns.com" target="_blank" rel="noopener">官方博客</a>
+        <a href="https://qm.qq.com/q/p4WYBXFGNO" target="_blank" rel="noopener">QQ 群</a>
+      </div>
+    </div>
+    <div class="foot-legal-links">
+      <a href="https://harmoniamusicplayer.dpdns.org/agreement.html">用户协议</a><span class="sep">|</span><a href="https://harmoniamusicplayer.dpdns.org/privacy.html">隐私政策</a>
+    </div>
+    <p class="foot-legal">
+      Harmonia 基于 MIT 协议开源。音乐数据与歌词来自第三方接口（网易云音乐 / 酷狗音乐 / GD 音乐台），本项目不存储任何音频文件，仅供个人学习与交流使用，请支持正版音乐。<br/>
+      Apple、Apple Music 与 iOS 是 Apple Inc. 的商标，本项目为独立开源作品，与上述公司无隶属关系。
+    </p>
+  </div>
+</footer>
 
-      // ---------- 首次访问弹窗逻辑 ----------
-      function showFirstVisitModal() {
-        showModal(firstVisitModal);
-      }
+<script>
+  (function () {
+    var btn = document.getElementById("themeToggle");
+    var mq = window.matchMedia("(prefers-color-scheme: dark)");
+    var label = { light: "浅色", dark: "深色", system: "跟随系统" };
 
-      // 首次访问弹窗：同意
-      document.getElementById('firstVisitConfirm').addEventListener('click', function() {
-        setPreference(true);          // 启用后续自动跳转
-        hideModal(firstVisitModal);
-        // 本次不跳转，直接关闭
+    function apply(mode) {
+      var dark = mode === "dark" || (mode === "system" && mq.matches);
+      document.documentElement.setAttribute("data-theme", mode);
+      document.documentElement.style.colorScheme = dark ? "dark" : "light";
+      btn.setAttribute("aria-label", "切换主题：当前为" + label[mode] + "，点击切换");
+      btn.setAttribute("title", "当前：" + label[mode] + "（点击切换）");
+    }
+
+    function next(mode) {
+      return mode === "light" ? "dark" : mode === "dark" ? "system" : "light";
+    }
+
+    apply(document.documentElement.getAttribute("data-theme") || "system");
+
+    btn.addEventListener("click", function () {
+      var mode = next(document.documentElement.getAttribute("data-theme") || "system");
+      try { localStorage.setItem("harmonia-theme", mode); } catch (e) {}
+      apply(mode);
+    });
+
+    // 「跟随系统」时响应系统切换
+    if (mq.addEventListener) {
+      mq.addEventListener("change", function () {
+        if (document.documentElement.getAttribute("data-theme") === "system") apply("system");
       });
+    }
+  })();
+</script>
 
-      // 首次访问弹窗：取消
-      document.getElementById('firstVisitCancel').addEventListener('click', function() {
-        clearPreference();           // 清除偏好（等同于未设置）
-        hideModal(firstVisitModal);
-      });
-
-      // 点击模态框背景关闭（视为取消）
-      firstVisitModal.addEventListener('click', function(e) {
-        if (e.target === firstVisitModal) {
-          clearPreference();
-          hideModal(firstVisitModal);
-        }
-      });
-
-      // ---------- 倒计时跳转逻辑 ----------
-      let countdownTimer = null;
-      let remainingSeconds = COUNTDOWN_SECONDS;
-      let isStopped = false;
-
-      function startRedirectCountdown() {
-        // 如果已经显示倒计时，先清除旧的
-        if (countdownTimer) clearInterval(countdownTimer);
-        isStopped = false;
-        remainingSeconds = COUNTDOWN_SECONDS;
-        countdownProgress.style.width = '100%';
-        countdownPanel.style.display = 'block';
-
-        countdownTimer = setInterval(() => {
-          if (isStopped) return;
-          remainingSeconds -= 0.1; // 每100ms减0.1
-          const percent = (remainingSeconds / COUNTDOWN_SECONDS) * 100;
-          countdownProgress.style.width = Math.max(percent, 0) + '%';
-
-          // 更新文字
-          const label = document.querySelector('.countdown-label');
-          if (label) {
-            label.innerHTML = `<i class="fas fa-hourglass-half"></i> ${Math.ceil(remainingSeconds)}秒后自动跳转至播放器`;
-          }
-
-          if (remainingSeconds <= 0) {
-            clearInterval(countdownTimer);
-            countdownTimer = null;
-            // 执行跳转
-            window.location.href = TARGET_URL;
-          }
-        }, 100);
-      }
-
-      // 停止跳转
-      function stopRedirectAndAsk() {
-        isStopped = true;
-        clearInterval(countdownTimer);
-        countdownTimer = null;
-        countdownPanel.style.display = 'none';
-
-        // 显示二次确认弹窗
-        showModal(cancelModal);
-      }
-
-      // 绑定停止按钮
-      stopBtn.addEventListener('click', stopRedirectAndAsk);
-
-      // ---------- 二次确认弹窗 ----------
-      // 用户选择「启用跳转」
-      document.getElementById('cancelRedirectYes').addEventListener('click', function() {
-        setPreference(true);          // 设置后续自动跳转
-        hideModal(cancelModal);
-        // 本次不跳转，已经取消了，所以直接关闭
-      });
-
-      // 用户选择「不跳转」
-      document.getElementById('cancelRedirectNo').addEventListener('click', function() {
-        clearPreference();           // 彻底关闭自动跳转功能
-        hideModal(cancelModal);
-      });
-
-      // 点击背景关闭（视为不跳转）
-      cancelModal.addEventListener('click', function(e) {
-        if (e.target === cancelModal) {
-          clearPreference();
-          hideModal(cancelModal);
-        }
-      });
-
-      // ---------- 页面初始化：根据存储状态决定行为 ----------
-      function init() {
-        const pref = getPreference();
-
-        // 情况1：从未设置过偏好 → 首次访问弹窗
-        if (pref === null) {
-          showFirstVisitModal();
-          return;
-        }
-
-        // 情况2：已设置启用自动跳转 (pref === true)
-        if (pref === true) {
-          // 后续访问：启动倒计时跳转
-          startRedirectCountdown();
-          return;
-        }
-
-        // 情况3：已设置禁用自动跳转 (pref === false) → 什么也不做，安静展示介绍页
-        // （用户之前明确拒绝过）
-      }
-
-      // 确保在DOM加载完成后执行
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', init);
-      } else {
-        init();
-      }
-
-      // ---------- 保留原介绍页的逐字歌词动画（与原脚本兼容）----------
-      const demoSpans = document.querySelectorAll('.word-demo');
-      if (demoSpans.length) {
-        let progress = 0;
-        setInterval(() => {
-          progress = (progress + 7) % 100;
-          demoSpans.forEach(span => {
-            span.style.setProperty('--p', progress + '%');
-          });
-        }, 300);
-      }
-
-    })();
-  </script>
 </body>
 </html>
-

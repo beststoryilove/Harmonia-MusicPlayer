@@ -12,20 +12,16 @@
 <meta name="description" content="Harmonia - 一个美观易用的在线音乐播放器"/>
 <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=5.0"/>
 <title>Harmonia - 音乐播放器</title>
-<link rel="icon" href="favicon.ico"/>
+<!-- N6（性能）: 原 <link rel="icon" href="favicon.ico"> 已删除——favicon 未随产物分发（prepare.mjs），每次启动都是一次注定 404 的请求 -->
 <!-- 开屏加载动画样式（首帧即显示，资源就绪后由 js/splash.js 淡出移除） -->
 <link rel="stylesheet" href="css/splash.css"/>
 <noscript><style>#splashScreen{display:none!important}</style></noscript>
-<!-- Font Awesome：**本地子集**（UI设计审查报告 E1 图标本地化）
-     原先从 cdnjs 预加载 6.4.0 全量包（约 100KB CSS + 数份字体）。改为随包发布的
-     本地子集（css/vendor/fa/，共约 19KB），收益：
-       ① 消除单点依赖 —— CDN 被墙/离线时不再整屏图标塌成方框；
-       ② 体积从 ~100KB 降到 12.7KB CSS + 5.4KB 字体；
-       ③ 首屏无跨域 preload，少一次 DNS/TLS。
-     子集覆盖校验：网页版实际用到的 63 个 fa-* 图标 100% 命中（0 缺失），
-     生成脚本见 HarmoniaApp/网页源码/scripts/subset-fa.py。
-     加分项：本文件已不再需要 cdnjs 的 preconnect（见下方 preconnect 列表）。 -->
+<!-- N4（性能）: Font Awesome 6.4.0 改走本地子集（css/vendor/fa，由 scripts/subset-fa.py 按实际用到的
+     61 个图标码点生成：solid 147KB→5KB、brands 105KB→1KB）。原 cdnjs 全量 CSS(~100KB)+woff2(~295KB)
+     首跑必拉，离线/被墙时图标变豆腐块；本地化后首屏 -~395KB 网络、零 DNS/TLS 等待、离线可用。
+     SRI 仅对 CDN 有意义，本地文件由构建管线保证完整，故移除 integrity/crossorigin。 -->
 <link rel="stylesheet" href="css/vendor/fa/css/all.min.css"/>
+<noscript><link rel="stylesheet" href="css/vendor/fa/css/all.min.css"/></noscript>
 <!-- AMLL 核心样式：必须与 js/vendor/amll-core.bundle.mjs（core 0.6.0）同版本。
      原为 https://unpkg.com/@applemusic-like-lyrics/core@0.5.1/dist/style.css —— 引擎升到
      0.6.0 后样式仍是 0.5.1，二者不兼容：0.6.0 改用 mask-image 渐变实现逐字高亮，
@@ -59,9 +55,9 @@
 <link rel="stylesheet" href="css/image-viewer.css?v=1"/>
 <!-- 协议同意门样式（js/consent.js 的表现层；z-index 低于 splash） -->
 <link rel="stylesheet" href="css/consent.css?v=1"/>
-<link rel="preconnect" href="https://cdnjs.cloudflare.com"/>
+<!-- 性能优化：首屏字体预载，保持 font-display:swap 行为不变（视觉零变化） -->
+<link rel="preload" as="font" type="font/woff2" crossorigin href="css/fonts/PingFangSC-Regular.woff2"/>
 <link rel="preconnect" href="https://esm.sh"/>
-<link rel="preconnect" href="https://unpkg.com"/>
 <link rel="preconnect" href="https://raw.githubusercontent.com"/>
 <link rel="preconnect" href="https://v2.xxapi.cn"/>
 </head>
@@ -244,7 +240,6 @@
       <div class="lyrics-tr-empty" data-tr-empty hidden>当前歌词没有可用译文</div>
     </div>
   </div>
-
   <!-- 「歌词」三步向导：搜索网易云候选 → 逐候选匹配 AMLLDB TTML → 应用。
        步骤指示只是一行面包屑（用户明确要「单行进度文案」而非纵向步骤条），
        真正的实时进度写在 #lyricsPanelStatus 里。 -->
@@ -301,7 +296,7 @@
     <div class="discovery-modal liquid-glass">
       <div class="discovery-header">
         <div class="discovery-title" id="discoveryTitle"><i class="fas fa-music"></i><span>发现音乐</span></div>
-        <button class="discovery-close" id="discoveryClose" aria-label="关闭发现">
+        <button type="button" class="discovery-close" id="discoveryClose" aria-label="关闭发现">
           <i class="fas fa-times"></i>
         </button>
       </div>
@@ -331,23 +326,23 @@
 	        <span id="settingsTitle" tabindex="-1">设置</span>
 	      </div>
       <div class="settings-nav" role="tablist">
-        <div class="nav-item active" data-tab="lyrics" role="tab" id="settingsTabLyrics" aria-selected="true" tabindex="0"><i class="fas fa-font"></i> 歌词</div>
-        <div class="nav-item" data-tab="visual" role="tab" aria-selected="false" tabindex="-1"><i class="fas fa-eye"></i> 视觉</div>
-        <div class="nav-item" data-tab="audio" role="tab" aria-selected="false" tabindex="-1"><i class="fas fa-sliders-h"></i> 音频</div>
-        <div class="nav-item" data-tab="shortcuts" role="tab" aria-selected="false" tabindex="-1"><i class="fas fa-keyboard"></i> 快捷键</div>
-        <div class="nav-item" data-tab="account" role="tab" aria-selected="false" tabindex="-1"><i class="fas fa-user-circle"></i> 账户</div>
-        <div class="nav-item" data-tab="experimental" role="tab" aria-selected="false" tabindex="-1"><i class="fas fa-flask"></i> 实验性功能</div>
-        <div class="nav-item" data-tab="stats" role="tab" aria-selected="false" tabindex="-1"><i class="fas fa-chart-bar"></i> 统计</div>
-        <div class="nav-item" data-tab="changelog" role="tab" aria-selected="false" tabindex="-1"><i class="fas fa-clock-rotate-left"></i> 更新日志</div>
-        <div class="nav-item" data-tab="about" role="tab" aria-selected="false" tabindex="-1"><i class="fas fa-circle-info"></i> 关于</div>
+        <div class="nav-item active" data-tab="lyrics" role="tab" id="settingsTabLyrics" aria-controls="settingsPanelLyrics" aria-selected="true" tabindex="0"><i class="fas fa-font"></i> 歌词</div>
+        <div class="nav-item" data-tab="visual" role="tab" id="settingsTabVisual" aria-controls="settingsPanelVisual" aria-selected="false" tabindex="-1"><i class="fas fa-eye"></i> 视觉</div>
+        <div class="nav-item" data-tab="audio" role="tab" id="settingsTabAudio" aria-controls="settingsPanelAudio" aria-selected="false" tabindex="-1"><i class="fas fa-sliders-h"></i> 音频</div>
+        <div class="nav-item" data-tab="playback" role="tab" id="settingsTabPlayback" aria-controls="settingsPanelPlayback" aria-selected="false" tabindex="-1"><i class="fas fa-play"></i> 播放</div>
+        <div class="nav-item" data-tab="shortcuts" role="tab" id="settingsTabShortcuts" aria-controls="settingsPanelShortcuts" aria-selected="false" tabindex="-1"><i class="fas fa-keyboard"></i> 快捷键</div>
+        <div class="nav-item" data-tab="account" role="tab" id="settingsTabAccount" aria-controls="settingsPanelAccount" aria-selected="false" tabindex="-1"><i class="fas fa-user-circle"></i> 账户</div>
+        <div class="nav-item" data-tab="experimental" role="tab" id="settingsTabExperimental" aria-controls="settingsPanelExperimental" aria-selected="false" tabindex="-1"><i class="fas fa-flask"></i> 实验性功能</div>
+        <div class="nav-item" data-tab="stats" role="tab" id="settingsTabStats" aria-controls="settingsPanelStats" aria-selected="false" tabindex="-1"><i class="fas fa-chart-bar"></i> 统计</div>
+        <div class="nav-item" data-tab="changelog" role="tab" id="settingsTabChangelog" aria-controls="settingsPanelChangelog" aria-selected="false" tabindex="-1"><i class="fas fa-clock-rotate-left"></i> 更新日志</div>
+        <div class="nav-item" data-tab="about" role="tab" id="settingsTabAbout" aria-controls="settingsPanelAbout" aria-selected="false" tabindex="-1"><i class="fas fa-circle-info"></i> 关于</div>
       </div>
     </div>
 
 	    <div class="settings-main">
-	      <button class="settings-close-btn" id="settingsModalClose" aria-label="关闭设置"><i class="fas fa-times"></i></button>
 	
 
-	      <div class="settings-tab-content active" data-tab="lyrics" role="tabpanel" aria-labelledby="settingsTabLyrics">
+	      <div class="settings-tab-content active" data-tab="lyrics" role="tabpanel" id="settingsPanelLyrics" aria-labelledby="settingsTabLyrics">
 	        <div class="settings-group">
 	          <div class="group-title">歌词显示</div>
           <div class="setting-item vertical">
@@ -356,7 +351,15 @@
               <label><input type="radio" name="lyricsRendererMode" value="amll" checked><span>AMLL</span></label>
               <label><input type="radio" name="lyricsRendererMode" value="legacy"><span>经典布局</span></label>
             </div>
-            <div class="item-desc" style="margin-top: 6px;">AMLL 提供类 Apple Music 逐字动画；经典布局会使用 Harmonia 原有歌词布局与逐字填充。</div>
+            <div class="item-desc">AMLL 提供类 Apple Music 逐字动画；经典布局会使用 Harmonia 原有歌词布局与逐字填充。</div>
+          </div>
+          <div class="setting-item vertical">
+            <div class="item-label">AMLL 歌词来源</div>
+            <div class="segmented-control">
+              <label><input type="radio" name="amllCoreSource" value="performance" checked><span>性能优化版</span></label>
+              <label><input type="radio" name="amllCoreSource" value="native"><span>原生版本</span></label>
+            </div>
+            <div class="item-desc">性能优化版关闭了逐行模糊并做了裁剪行优化；原生版本为 AMLL 官方原样实现，保留完整景深虚化。切换后立即重建歌词引擎。</div>
           </div>
         </div>
 
@@ -368,16 +371,176 @@
               <label class="radio-label"><input type="radio" name="amllTtmlSource" value="mirror" checked> <span>镜像站（Bikonoo · 推荐）</span></label>
               <label class="radio-label"><input type="radio" name="amllTtmlSource" value="github"> <span>GitHub 社区库（可能不稳定）</span></label>
             </div>
-            <div class="item-desc" style="margin-top: 6px;">TTML 支持对唱、背景人声等高级歌词效果。镜像站更稳定，GitHub 可能因网络问题加载失败。</div>
+            <div class="item-desc">TTML 支持对唱、背景人声等高级歌词效果。镜像站更稳定，GitHub 可能因网络问题加载失败。</div>
           </div>
 	        </div>
 
-	      </div>
 
-      
-      <div class="settings-tab-content" data-tab="visual" role="tabpanel">
         <div class="settings-group">
-          <div class="group-title">播放器外观</div>
+          <div class="group-title">歌词缓存</div>
+          <div class="setting-item">
+            <div class="item-info">
+              <div class="item-label">逐字歌词缓存</div>
+              <div class="item-desc" id="lyricsCacheStats">正在统计…</div>
+              <div class="item-desc">清空后已缓存的歌词需重新获取，无法恢复。</div>
+            </div>
+            <button class="ios-btn secondary" id="clearLyricsCacheBtn" type="button" style="padding:6px 12px;font-size:12px; color:var(--error-color);">清空缓存</button>
+          </div>
+          <div class="setting-item vertical">
+            <div class="item-label">缓存有效期</div>
+            <div class="segmented-control" id="lyricsCacheTTLSelector">
+              <label><input type="radio" name="lyricsCacheTTL" value="3"><span>3 天</span></label>
+              <label><input type="radio" name="lyricsCacheTTL" value="7"><span>7 天</span></label>
+              <label><input type="radio" name="lyricsCacheTTL" value="14"><span>14 天</span></label>
+              <label><input type="radio" name="lyricsCacheTTL" value="30"><span>30 天</span></label>
+              <label><input type="radio" name="lyricsCacheTTL" value="-1"><span>永不</span></label>
+            </div>
+            <div class="item-desc">过期缓存将自动清理并重新从网络获取</div>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="group-title">歌词来源</div>
+          <div class="setting-item">
+            <div class="item-info">
+              <div class="item-label">过滤歌词制作者信息</div>
+              <div class="item-desc">移除酷狗、网易云来源歌词开头的制作人、作词、作曲等元数据，不影响歌词正文。</div>
+            </div>
+            <label class="switch"><input type="checkbox" id="krcRemoveCreditsToggle" aria-label="过滤歌词制作者信息"><span class="slider"></span></label>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="group-title">逐字歌词</div>
+          <div class="setting-item">
+            <div class="item-info">
+              <div class="item-label">启用逐字歌词</div>
+              <div class="item-desc">开启后尝试获取逐字歌词（逐字高亮与填充效果）。</div>
+            </div>
+            <label class="switch"><input type="checkbox" id="enableWordLyrics" aria-label="逐字歌词"><span class="slider"></span></label>
+          </div>
+          <div class="setting-item">
+            <div class="item-info">
+              <div class="item-label">逐字歌词跳跃动画</div>
+              <div class="item-desc">开启后，当前唱到的字会跳起并保持；关闭后仅保留逐字填充，不影响点击歌词跳转播放。</div>
+            </div>
+            <label class="switch"><input type="checkbox" id="enableWordLyricJump" aria-label="逐字歌词跳跃动画"><span class="slider"></span></label>
+          </div>
+          <div class="setting-item vertical">
+            <div class="item-label">网易云歌词代理</div>
+            <input type="text" class="ios-input" id="neteaseProxyInput" placeholder="留空则使用内置代理">
+            <div class="item-desc">用于解决请求网易云逐字歌词时的跨域（CORS）问题；歌词请求会经由该代理转发。</div>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="group-title">歌词翻译</div>
+          <div class="setting-item">
+            <div class="item-info">
+              <div class="item-label">启用歌曲翻译</div>
+              <div class="item-desc">使用 AI 自动翻译歌词</div>
+            </div>
+            <label class="switch"><input type="checkbox" id="enableTranslation" aria-label="启用歌曲翻译"><span class="slider"></span></label>
+          </div>
+
+          <div class="setting-item vertical">
+            <div class="item-label">翻译范围</div>
+            <div class="segmented-control" style="flex-wrap: wrap;">
+              <label><input type="radio" name="translationScope" value="no-translation" checked><span>仅翻译无译版</span></label>
+              <label><input type="radio" name="translationScope" value="all-foreign"><span>翻译所有外语歌</span></label>
+              <label><input type="radio" name="translationScope" value="all"><span>翻译所有歌曲</span></label>
+            </div>
+            <div class="item-desc">仅翻译无译版：只翻没有现成译文的外语歌。翻译所有外语歌：连无法判定语言的歌词一起翻译，中文歌跳过。翻译所有歌曲：全部翻译，会产生更多 API 调用。</div>
+          </div>
+
+          <div class="setting-item vertical">
+            <div class="item-label">API 密钥</div>
+            <input type="password" class="ios-input" id="apiTokenInput" placeholder="请输入 API 密钥">
+            <div class="item-desc">密钥仅保存在本机（桌面端加密存储，网页/移动端关闭页面后需重新输入）。请勿使用高权限密钥。</div>
+          </div>
+
+<!-- API 端点预设（位于 "API 令牌" 设置项之后） -->
+<div class="setting-item vertical">
+  <div class="item-label">API 端点预设</div>
+  <select id="transEndpointSelect" class="ios-input" style="width:100%;">
+    <option value="0">OpenAI</option>
+    <option value="1">DeepSeek</option>
+    <option value="2">智谱 AI (GLM)</option>
+    <option value="3">通义千问</option>
+    <option value="4">Moonshot</option>
+    <option value="5">Anthropic</option>
+    <option value="6">LongCat</option>
+    <option value="7">自定义</option>
+    <option value="8">本地网关</option>
+  </select>
+</div>
+
+<div class="setting-item vertical">
+  <div class="item-label">API Base URL</div>
+  <input type="text" class="ios-input" id="transBaseUrlInput" placeholder="https://api.openai.com/v1" style="width:100%;">
+  <div class="item-desc">支持 OpenAI 兼容格式 (如 DeepSeek、通义千问、Moonshot 等)，大部分服务商使用 /v1/chat/completions 路径；选择「本地网关」时可指向 127.0.0.1 上的 OpenAI 兼容服务 (Ollama / LM Studio 等)，令牌可留空</div>
+</div>
+
+<div class="setting-item vertical">
+  <div class="item-label">模型名称</div>
+  <input type="text" class="ios-input" id="transModelInput" placeholder="gpt-4o-mini" style="width:100%;">
+  <div class="item-desc">输入要使用的模型名称。切换端点时会自动填充默认值，也可修改为任意模型</div>
+</div>
+
+<div class="setting-item" style="background: transparent; border: none; padding: 0; margin-top: 8px;">
+  <button class="ios-btn secondary" id="testApiBtn">测试连接</button>
+  <button class="ios-btn primary" id="saveSettingsBtn">保存设置</button>
+</div>
+<div class="item-desc group-note">此处保存仅作用于翻译设置，其余设置修改后立即生效。</div>
+
+<!-- 思考模式开关 -->
+<div class="setting-item">
+  <div class="item-info">
+    <div class="item-label">思考模式</div>
+    <div class="item-desc">开启后 AI 会先思考再翻译，质量更高但响应更慢</div>
+  </div>
+  <label class="switch"><input type="checkbox" id="thinkingModeToggle" aria-label="思考模式"><span class="slider"></span></label>
+</div>
+
+<!-- 自动重试开关 -->
+<div class="setting-item">
+  <div class="item-info">
+    <div class="item-label">自动重试</div>
+    <div class="item-desc">翻译结果不完整时自动重试（最多 2 次）</div>
+  </div>
+  <label class="switch"><input type="checkbox" id="autoRetryToggle" aria-label="自动重试"><span class="slider"></span></label>
+</div>
+
+          <div class="setting-item">
+            <div class="item-info">
+              <div class="item-label">AI 翻译缓存</div>
+              <div class="item-desc" id="aiTransCacheStats">正在统计…</div>
+              <div class="item-desc">清空后已翻译的歌词需重新翻译，无法恢复。</div>
+            </div>
+            <button class="ios-btn secondary" id="clearAiTransCacheBtn" type="button" style="padding:6px 12px;font-size:12px; color:var(--error-color);">清空缓存</button>
+          </div>
+
+          <div class="setting-item vertical">
+            <div class="item-label">翻译提示词（要求部分）</div>
+            <div class="item-desc">以下两条固定要求不可修改，始终生效：</div>
+            <pre id="transPromptFixed" style="margin-top:6px;background:rgba(0,0,0,0.25);border:1px dashed rgba(255,255,255,0.25);border-radius:8px;padding:10px;font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-all;color:rgba(255,255,255,0.55);"></pre>
+            <select id="transPromptPresetSelect" class="ios-input" style="width:100%;margin-top:6px;">
+              <option value="">选择提示词预设（填入下方编辑框）…</option>
+            </select>
+            <textarea id="transPromptInput" class="ios-input" rows="6" placeholder="其余要求在此编辑，留空则使用内置默认…" style="margin-top:6px;"></textarea>
+            <div class="item-desc">可从上方预设一键填入，或手动编辑其余要求；点击下方可预览最终发往 API 的完整提示词。</div>
+            <div style="margin-top: 6px;">
+              <button class="ios-btn secondary" id="transPromptPreviewBtn" type="button">预览完整提示词</button>
+              <button class="ios-btn secondary" id="transPromptResetBtn" type="button" style="color:var(--error-color);">恢复默认提示词</button>
+            </div>
+            <pre id="transPromptPreview" style="display:none;margin-top:8px;background:rgba(0,0,0,0.25);border-radius:8px;padding:10px;font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-all;max-height:240px;overflow-y:auto;color:rgba(255,255,255,0.8);"></pre>
+            <div class="item-desc">会覆盖自定义的要求。</div>
+          </div>
+
+        </div>
+
+        <div class="settings-group">
+          <div class="group-title">歌词动画</div>
           <div class="setting-item vertical">
             <div class="item-label">歌词动画模式</div>
             <div class="segmented-control">
@@ -385,14 +548,21 @@
               <label><input type="radio" name="lyricsAnimationMode" value="performance"><span>性能优先</span></label>
               <label><input type="radio" name="lyricsAnimationMode" value="preview"><span>预览模式</span></label>
             </div>
-            <div class="item-desc" style="margin-top: 6px;">选择后立即生效，可随时改回。</div>
+            <div class="item-desc">视觉优先：完整模糊与景深效果；性能优先：关闭模糊，适合低配设备；预览模式：仅用于对比效果。选择后立即生效。</div>
           </div>
+        </div>
+	      </div>
+
+      
+      <div class="settings-tab-content" data-tab="visual" role="tabpanel" id="settingsPanelVisual" aria-labelledby="settingsTabVisual">
+        <div class="settings-group">
+          <div class="group-title">播放器外观</div>
           <div class="setting-item">
             <div class="item-info">
-              <div class="item-label">歌曲过渡动画</div>
-              <div class="item-desc">切歌时显示 Apple Music 风格的封面与标题过渡动画</div>
+              <div class="item-label">封面过渡动画</div>
+              <div class="item-desc">切歌时播放封面与标题的过渡动画（Apple Music 风格）。</div>
             </div>
-            <label class="switch"><input type="checkbox" id="trackTransitionToggle" aria-label="歌曲过渡动画"><span class="slider"></span></label>
+            <label class="switch"><input type="checkbox" id="trackTransitionToggle" aria-label="封面过渡动画"><span class="slider"></span></label>
           </div>
           <div class="setting-item">
             <div class="item-info">
@@ -404,10 +574,10 @@
           <div class="setting-item vertical">
             <div class="item-label">液态玻璃样式</div>
             <div class="segmented-control" id="liquidGlassStyleControl">
-              <label><input type="radio" name="liquidGlassStyle" value="classic" checked><span>旧液态玻璃</span></label>
-              <label><input type="radio" name="liquidGlassStyle" value="refraction"><span>新液态玻璃</span></label>
+              <label><input type="radio" name="liquidGlassStyle" value="classic" checked><span>标准</span></label>
+              <label><input type="radio" name="liquidGlassStyle" value="refraction"><span>折射</span></label>
             </div>
-            <div class="item-desc" style="margin-top: 6px;">新液态玻璃在桌面端 Chromium 上启用 SVG 边缘折射（参数已固化为 160/25/60），其余环境自动降级为磨砂高光；切换后立即生效。</div>
+            <div class="item-desc">折射样式在桌面 Chromium 上启用边缘折射效果，其他环境自动降级为磨砂高光。切换后立即生效。</div>
           </div>
           <div class="setting-item vertical" id="coverScaleSettingsItem">
             <div class="item-label">专辑图随播放状态缩放</div>
@@ -423,7 +593,7 @@
               <label><input type="radio" name="dlpBgMode" value="blur" checked><span>专辑图模糊</span></label>
               <label><input type="radio" name="dlpBgMode" value="transparent"><span>透明背景</span></label>
             </div>
-            <div class="item-desc" style="margin-top: 6px;">专辑图模糊：以专辑封面高斯模糊作为背景；透明背景：直接透出桌面歌词窗口后方的画面。切换后立即生效（仅 Windows 桌面端）。</div>
+            <div class="item-desc">专辑图模糊：以专辑封面高斯模糊作为背景；透明背景：直接透出桌面歌词窗口后方的画面。切换后立即生效（仅 Windows 桌面端）。</div>
           </div>
         </div>
         <div class="settings-group">
@@ -438,7 +608,7 @@
           <div class="setting-item vertical" id="dynamicBgSpeedItem">
             <div class="item-label">流动速度 <span id="dynamicBgSpeedValue">1.0×</span></div>
             <input type="range" class="lyrics-size-slider" id="dynamicBgSpeedSlider" min="0.2" max="3" step="0.1" value="1" aria-label="动态背景流动速度"/>
-            <div class="item-desc" style="margin-top:4px;">0.2× 最缓慢，1.0× 为标准速度，3.0× 最快；拖动即时生效。</div>
+            <div class="item-desc">0.2× 最缓慢，1.0× 为标准速度，3.0× 最快；拖动即时生效。</div>
           </div>
         </div>
         <div class="settings-group">
@@ -449,12 +619,12 @@
               <label><input type="radio" name="timeDisplayMode" value="remaining" checked><span>已播放 + 剩余</span></label>
               <label><input type="radio" name="timeDisplayMode" value="total"><span>已播放 + 总时长</span></label>
             </div>
-            <div class="item-desc" style="margin-top:6px">选择进度条右侧时间的显示方式。</div>
+            <div class="item-desc">选择进度条右侧时间的显示方式。</div>
           </div>
           <div class="setting-item">
             <div class="time-preview-bar">
               <span class="tp-current" id="tpCurrent">0:00</span>
-              <span class="tp-quality">高解析无损</span>
+              <span class="tp-quality" aria-label="音质示例：高解析无损">高解析无损</span>
               <span class="tp-duration" id="tpDuration">-3:00</span>
             </div>
           </div>
@@ -462,7 +632,7 @@
       </div>
 
       
-      <div class="settings-tab-content" data-tab="audio" role="tabpanel">
+      <div class="settings-tab-content" data-tab="audio" role="tabpanel" id="settingsPanelAudio" aria-labelledby="settingsTabAudio">
 	        <div class="settings-group">
 	          <div class="group-title">音乐音源</div>
           <div class="setting-item vertical">
@@ -471,7 +641,7 @@
               <label><input type="radio" name="musicSource" value="netease" checked><span>网易云</span></label>
               <label><input type="radio" name="musicSource" value="kugou"><span>酷狗</span></label>
             </div>
-            <div class="item-desc" style="margin-top: 6px;">切换后会同时影响搜索、播放和列表来源标识。</div>
+            <div class="item-desc">切换后会同时影响搜索、播放和列表来源标识。</div>
           </div>
         </div>
 
@@ -496,373 +666,13 @@
               <div class="item-label">3D 丽音（哈斯展宽）</div>
               <div class="item-desc">将右声道延时约 25ms 展宽立体声场（哈斯技巧），不改动音频内容、对音质无损；建议耳机聆听。<span id="spatial3dHint"></span></div>
             </div>
-            <label class="switch"><input type="checkbox" id="spatial3dToggle" aria-label="3D 丽音空间音效"><span class="slider"></span></label>
-          </div>
-        </div>
-	      </div>
-
-      
-      <div class="settings-tab-content" data-tab="shortcuts" role="tabpanel">
-        <div class="settings-group">
-          <div class="group-title">键盘快捷键</div>
-          <div class="setting-item vertical" style="gap:4px;">
-            <div class="item-desc" style="margin-bottom:8px;">以下快捷键在未输入文字时生效。按 <b>?</b> 可快速打开此页面。</div>
-            <div id="shortcutsList" style="width:100%;font-size:13px;line-height:2.2;color:rgba(255,255,255,0.8);">
-              <!-- 由 JS 动态填充 -->
-            </div>
-          </div>
-        </div>
-      </div>
-
-      
-	      <div class="settings-tab-content" data-tab="account" role="tabpanel">
-        <div class="settings-group">
-          <div class="group-title">酷狗账号验证</div>
-
-          <div class="qr-login-section" style="flex-wrap: wrap; align-items: stretch;">
-            <div style="display: flex; gap: 25px; align-items: center;">
-              <div class="qr-container" id="kugouQrContainer">
-                <img id="kugouQrImg" src="" style="display:none;">
-                <div class="qr-placeholder" id="kugouQrPlaceholder">等待获取</div>
-                <div class="qr-overlay" id="kugouQrOverlay">
-                  <i class="fas fa-redo"></i>
-                  <span>点击重试</span>
-                </div>
-              </div>
-              <div class="qr-info">
-                <div id="kugouQrStatus" class="status-text">就绪</div>
-                <button class="ios-btn primary" id="kugouRefreshQrBtn">获取二维码</button>
-              </div>
-            </div>
-
-          </div>
-
-          <div class="divider">或使用手机号验证</div>
-
-          <div class="setting-item vertical">
-            <input type="tel" id="kugouMobile" class="ios-input" placeholder="请输入手机号">
-            <div style="display: flex; gap: 12px; width: 100%;">
-              <input type="text" id="kugouCaptcha" class="ios-input" placeholder="验证码" style="flex: 1;">
-              <button id="kugouGetCaptchaBtn" class="ios-btn secondary" style="white-space: nowrap;">获取验证码</button>
-            </div>
-            <button id="kugouLoginBtn" class="ios-btn secondary" style="width: 100%;">手机号登录</button>
-          </div>
-
-          <div id="kugouAccountInfo" style="display: none; align-items: center; gap: 15px; margin-top: 18px;">
-            <img id="kugouAvatar" src="" style="width: 65px; height: 65px; border-radius: 50%; object-fit: cover; border: 2px solid var(--primary-color); background: rgba(255,255,255,0.1);">
-            <div style="display: flex; flex-direction: column; gap: 10px;">
-              <div style="font-size: 15px; font-weight: 600;" class="item-label" id="kugouNicknameLabel">当前账号：未知</div>
-              <div style="display: flex; gap: 8px;">
-                <button id="kugouTestTokenBtn" class="ios-btn secondary" style="padding: 6px 12px; font-size: 12px;">测试有效性</button>
-                <button id="kugouLogoutBtn" class="ios-btn secondary" style="padding: 6px 12px; font-size: 12px; color: var(--error-color);">退出登录</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="settings-group" style="margin-top: 26px; margin-bottom: 0;">
-            <div class="group-title">概念版 VIP</div>
-            <div class="setting-item vertical">
-              <div class="vip-card">
-                <div class="vip-card-head">
-                  <div class="vip-icon"><i class="fas fa-crown"></i></div>
-                  <div class="vip-id">
-                    <span class="vip-title" id="kugouVipStatusText">VIP 身份：未登录</span>
-                    <span class="vip-badge" id="kugouVipStatusPill">未登录</span>
-                  </div>
-                </div>
-                <div class="vip-card-body">
-                  <p class="vip-desc" id="kugouVipDetailText">登录后自动同步你的 VIP 状态，每天首次打开应用时会尝试领取当日权益。</p>
-                </div>
-              </div>
-            </div>
-            <div class="setting-item">
-              <div class="item-info">
-                <div class="item-label">每天首次打开时自动领取</div>
-                <div class="item-desc">开启后每天打开应用时自动领取一次当日 VIP 权益；失败也不会重复打扰你。</div>
-              </div>
-              <label class="switch"><input type="checkbox" id="kugouVipAutoToggle" aria-label="每天首次打开时自动领取 VIP 权益"><span class="slider"></span></label>
-            </div>
-            <div class="setting-item vertical">
-              <div class="vip-actions">
-                <button id="kugouVipRefreshBtn" class="ios-btn secondary" type="button"><i class="fas fa-sync-alt"></i> 刷新状态</button>
-                <button id="kugouVipAutoBtn" class="ios-btn primary" type="button"><i class="fas fa-bolt"></i> 领取并升级</button>
-              </div>
-              <div class="vip-tip" id="kugouVipProgressText">实际权益以酷狗返回为准；领取进度会实时显示在下方。</div>
-            </div>
-          </div>
-
-        </div>
-      </div>
-
-      
-      <div class="settings-tab-content" data-tab="experimental" role="tabpanel">
-        <div class="settings-group">
-          <div class="group-title">实验性功能</div>
-          <div class="setting-item">
-            <div class="item-info">
-              <div class="item-label">MV 播放功能</div>
-              <div class="item-desc">开启后 FAB 快捷菜单将显示 MV 按钮。MV 解析依赖第三方接口，可能不稳定或无法播放。</div>
-            </div>
-            <label class="switch"><input type="checkbox" id="mvFeatureToggle" aria-label="MV 播放功能"><span class="slider"></span></label>
-          </div>
-        </div>
-
-        <div class="settings-group">
-          <div class="group-title">自定义接口</div>
-          <div class="setting-item vertical">
-            <div class="item-label">酷狗接口地址</div>
-            <input type="text" class="ios-input" id="kugouApiBaseInput" autocomplete="off" spellcheck="false" placeholder="留空使用默认接口（https://api-kugou.harmoniamusicplayer.dpdns.org）">
-            <div class="item-desc" style="margin-top: 4px;">
-              仅改变酷狗音源的接口，不影响网易云音源。仅支持由 <a href="https://github.com/MakcRe/KuGouMusicApi" target="_blank" rel="noopener noreferrer" style="color: var(--primary-color); text-decoration: underline;">MakcRe/KuGouMusicApi</a> 项目部署的接口；其他酷狗 API 项目或改版接口不保证兼容。<br>
-              本地开发示例：<code>http://127.0.0.1:3000</code>（服务需以 <code>platform=lite</code> 概念版模式启动）。保存后会刷新页面生效；若当前页面是 HTTPS，浏览器会拦截 http:// 本地接口，请改用 HTTPS 代理或在本地 http / 桌面端环境调试。
-            </div>
-            <div class="item-desc" id="kugouApiBaseStatus" style="margin-top: 4px;">当前生效：默认接口</div>
-            <div style="margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap;">
-              <button class="ios-btn primary" id="kugouApiBaseSaveBtn" type="button">保存并刷新</button>
-              <button class="ios-btn secondary" id="kugouApiBaseResetBtn" type="button">恢复默认</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="settings-group">
-          <div class="group-title">歌曲翻译</div>
-          <div class="setting-item">
-            <div class="item-info">
-              <div class="item-label">启用歌曲翻译</div>
-              <div class="item-desc">使用 AI 自动翻译歌词</div>
-            </div>
-            <label class="switch"><input type="checkbox" id="enableTranslation" aria-label="启用歌曲翻译"><span class="slider"></span></label>
-          </div>
-
-          <div class="setting-item vertical">
-            <div class="item-label">翻译范围</div>
-            <div class="segmented-control" style="flex-wrap: wrap;">
-              <label><input type="radio" name="translationScope" value="no-translation" checked><span>仅翻译无译版</span></label>
-              <label><input type="radio" name="translationScope" value="all-foreign"><span>翻译所有外语歌</span></label>
-              <label><input type="radio" name="translationScope" value="all"><span>翻译所有歌曲</span></label>
-            </div>
-            <div class="item-desc" style="margin-top: 6px;">「仅翻译无译版」只翻没有现成译文的外语歌；「翻译所有外语歌」会连同无法判定语言的歌词（如无时间轴的歌词）一起翻译，仅明显的中文歌跳过；「翻译所有歌曲」无条件全翻（中文歌也会翻译，可能产生不必要的 API 调用）。</div>
-          </div>
-
-          <div class="setting-item vertical">
-            <div class="item-label">API 令牌</div>
-            <input type="password" class="ios-input" id="apiTokenInput" placeholder="请输入 API 密钥">
-            <div class="item-desc" style="margin-top: 4px;">大部分服务商使用 Bearer Token 认证。桌面端密钥经 OS 密钥环加密持久化；网页/移动端仅存会话内存（关闭标签页或重启后需重新输入），请勿使用高权限密钥。</div>
-          </div>
-
-<!-- API 端点预设（位于 "API 令牌" 设置项之后） -->
-<div class="setting-item vertical">
-  <div class="item-label">API 端点预设</div>
-  <select id="transEndpointSelect" class="ios-input" style="width:100%;">
-    <option value="0">OpenAI</option>
-    <option value="1">DeepSeek</option>
-    <option value="2">智谱 AI (GLM)</option>
-    <option value="3">通义千问</option>
-    <option value="4">Moonshot</option>
-    <option value="5">Anthropic</option>
-    <option value="6">LongCat</option>
-    <option value="7">自定义</option>
-    <option value="8">本地网关</option>
-  </select>
-</div>
-
-<div class="setting-item vertical">
-  <div class="item-label">API Base URL</div>
-  <input type="text" class="ios-input" id="transBaseUrlInput" placeholder="https://api.openai.com/v1" style="width:100%;">
-  <div class="item-desc" style="margin-top:4px;">支持 OpenAI 兼容格式 (如 DeepSeek、通义千问、Moonshot 等)，大部分服务商使用 /v1/chat/completions 路径；选择「本地网关」时可指向 127.0.0.1 上的 OpenAI 兼容服务 (Ollama / LM Studio 等)，令牌可留空</div>
-</div>
-
-<div class="setting-item vertical">
-  <div class="item-label">模型名称</div>
-  <input type="text" class="ios-input" id="transModelInput" placeholder="gpt-4o-mini" style="width:100%;">
-  <div class="item-desc" style="margin-top:4px;">输入要使用的模型名称。切换端点时会自动填充默认值，也可修改为任意模型</div>
-</div>
-
-<div class="setting-item" style="background: transparent; border: none; padding: 0; margin-top: 8px;">
-  <button class="ios-btn secondary" id="testApiBtn">测试连接</button>
-  <button class="ios-btn primary" id="saveSettingsBtn">保存设置</button>
-</div>
-
-<!-- 思考模式开关 -->
-<div class="setting-item">
-  <div class="item-info">
-    <div class="item-label">思考模式</div>
-    <div class="item-desc">开启后 AI 会先思考再翻译，质量更高但响应更慢</div>
-  </div>
-  <label class="switch"><input type="checkbox" id="thinkingModeToggle" aria-label="思考模式"><span class="slider"></span></label>
-</div>
-
-<!-- 自动重试开关 -->
-<div class="setting-item">
-  <div class="item-info">
-    <div class="item-label">自动重试</div>
-    <div class="item-desc">翻译结果不完整时自动重试（最多 2 次）</div>
-  </div>
-  <label class="switch"><input type="checkbox" id="autoRetryToggle" aria-label="自动重试"><span class="slider"></span></label>
-</div>
-
-          <div class="setting-item">
-            <div class="item-info">
-              <div class="item-label">AI 翻译缓存</div>
-              <div class="item-desc" id="aiTransCacheStats">正在统计…</div>
-            </div>
-            <button class="ios-btn secondary" id="clearAiTransCacheBtn" type="button" style="padding:6px 12px;font-size:12px; color:var(--error-color);">清空</button>
-          </div>
-
-          <div class="setting-item vertical">
-            <div class="item-label">翻译提示词（要求部分）</div>
-            <div class="item-desc" style="margin-top: 4px;">以下两条固定要求不可修改，始终生效：</div>
-            <pre id="transPromptFixed" style="margin-top:6px;background:rgba(0,0,0,0.25);border:1px dashed rgba(255,255,255,0.25);border-radius:8px;padding:10px;font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-all;color:rgba(255,255,255,0.55);"></pre>
-            <select id="transPromptPresetSelect" class="ios-input" style="width:100%;margin-top:6px;">
-              <option value="">选择提示词预设（填入下方编辑框）…</option>
-            </select>
-            <textarea id="transPromptInput" class="ios-input" rows="6" placeholder="其余要求在此编辑，留空则使用内置默认…" style="margin-top:6px;"></textarea>
-            <div class="item-desc" style="margin-top: 4px;">可从上方预设一键填入，或手动编辑其余要求；点击下方可预览最终发往 API 的完整提示词。</div>
-            <div style="margin-top: 6px;">
-              <button class="ios-btn secondary" id="transPromptPreviewBtn" type="button">预览完整提示词</button>
-              <button class="ios-btn secondary" id="transPromptResetBtn" type="button" style="color:var(--error-color);">恢复默认</button>
-            </div>
-            <pre id="transPromptPreview" style="display:none;margin-top:8px;background:rgba(0,0,0,0.25);border-radius:8px;padding:10px;font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-all;max-height:240px;overflow-y:auto;color:rgba(255,255,255,0.8);"></pre>
-          </div>
-
-        </div>
-
-        <!-- 歌词缓存管理 -->
-        <div class="settings-group">
-          <div class="group-title">歌词缓存</div>
-          <div class="setting-item">
-            <div class="item-info">
-              <div class="item-label">逐字歌词缓存</div>
-              <div class="item-desc" id="lyricsCacheStats">正在统计…</div>
-            </div>
-            <button class="ios-btn secondary" id="clearLyricsCacheBtn" type="button" style="padding:6px 12px;font-size:12px; color:var(--error-color);">清空</button>
-          </div>
-          <div class="setting-item vertical">
-            <div class="item-label">缓存有效期</div>
-            <div class="segmented-control" id="lyricsCacheTTLSelector">
-              <label><input type="radio" name="lyricsCacheTTL" value="3"><span>3 天</span></label>
-              <label><input type="radio" name="lyricsCacheTTL" value="7"><span>7 天</span></label>
-              <label><input type="radio" name="lyricsCacheTTL" value="14"><span>14 天</span></label>
-              <label><input type="radio" name="lyricsCacheTTL" value="30"><span>30 天</span></label>
-              <label><input type="radio" name="lyricsCacheTTL" value="-1"><span>永不</span></label>
-            </div>
-            <div class="item-desc" style="margin-top:4px;">过期缓存将自动清理并重新从网络获取</div>
-          </div>
-        </div>
-
-        <div class="settings-group">
-          <div class="group-title">歌词来源</div>
-          <div class="setting-item">
-            <div class="item-info">
-              <div class="item-label">过滤歌词制作者信息</div>
-              <div class="item-desc">移除酷狗、网易云来源歌词开头的制作人、作词、作曲等元数据</div>
-            </div>
-            <label class="switch"><input type="checkbox" id="krcRemoveCreditsToggle" aria-label="移除 KRC 歌词制作信息"><span class="slider"></span></label>
-          </div>
-        </div>
-
-        <div class="settings-group">
-          <div class="group-title">逐字歌词</div>
-          <div class="setting-item">
-            <div class="item-info">
-              <div class="item-label">启用逐字歌词</div>
-              <div class="item-desc">开启后尝试获取卡拉 OK动态效果</div>
-            </div>
-            <label class="switch"><input type="checkbox" id="enableWordLyrics" aria-label="逐字歌词"><span class="slider"></span></label>
-          </div>
-          <div class="setting-item">
-            <div class="item-info">
-              <div class="item-label">逐字歌词跳跃动画</div>
-              <div class="item-desc">开启后，当前唱到的字会跳起并保持；关闭后仅保留逐字填充</div>
-            </div>
-            <label class="switch"><input type="checkbox" id="enableWordLyricJump" aria-label="逐字歌词点击跳转"><span class="slider"></span></label>
-          </div>
-          <div class="setting-item vertical">
-            <div class="item-label">网易云歌词代理</div>
-            <input type="text" class="ios-input" id="neteaseProxyInput" placeholder="留空则使用内置代理">
-            <div class="item-desc" style="margin-top: 4px;">用于解决请求网易云逐字歌词时的跨域（CORS）问题。</div>
-          </div>
-        </div>
-
-        <div class="settings-group" data-mobile-hidden>
-          <div class="group-title">迷你播放器</div>
-          <div class="setting-item">
-            <div class="item-info">
-              <div class="item-label">歌词胶囊</div>
-              <div class="item-desc">在迷你播放器中显示当前歌词胶囊</div>
-            </div>
-            <label class="switch"><input type="checkbox" id="miniPlayerLyricsPillToggle" aria-label="迷你播放器歌词胶囊"><span class="slider"></span></label>
-          </div>
-        </div>
-
-        <div class="settings-group">
-          <div class="group-title">播放器</div>
-          <div class="setting-item">
-            <div class="item-info">
-              <div class="item-label">歌曲过渡</div>
-              <div class="item-desc">切歌时自动混音衔接，不支持的音源降级为普通淡化</div>
-            </div>
-            <label class="switch"><input type="checkbox" id="songTransitionToggle" aria-label="歌曲过渡"><span class="slider"></span></label>
-          </div>
-		          <div class="setting-item" data-mobile-hidden>
-            <div class="item-info">
-              <div class="item-label">桌面歌词</div>
-	              <div class="item-desc">通过悬浮歌词窗显示歌词（桌面端为 PiP 窗口，Android 为系统悬浮窗），开启后可在播放器右下角控制</div>
-	            </div>
-	            <label class="switch"><input type="checkbox" id="desktopLyricsToggle" aria-label="桌面歌词"><span class="slider"></span></label>
-	          </div>
-	          <div class="setting-item">
-	            <div class="item-info">
-	              <div class="item-label">记忆播放进度</div>
-	              <div class="item-desc">开启后再次播放同一首歌时，自动跳转到上次播放的时间点</div>
-	            </div>
-	            <label class="switch"><input type="checkbox" id="rememberProgressToggle" aria-label="记住播放进度"><span class="slider"></span></label>
-	          </div>
-        </div>
-
-        <!-- 歌曲缓存管理：默认隐藏，仅当平台桥可用（Windows/Android 客户端）时由 JS 显示 -->
-        <div class="settings-group" id="songCacheSettingsGroup" style="display:none;">
-          <div class="group-title">歌曲缓存</div>
-          <div class="setting-item">
-            <div class="item-info">
-              <div class="item-label">启用歌曲缓存</div>
-              <div class="item-desc">播放过的歌曲会自动缓存到本地，下次点开立即播放；断网也能完整收听（含封面与歌词）</div>
-            </div>
-            <label class="switch"><input type="checkbox" id="songCacheToggle" aria-label="启用歌曲缓存"><span class="slider"></span></label>
-          </div>
-          <div class="setting-item vertical">
-            <div class="item-label">播放多久后开始缓存</div>
-            <div class="segmented-control" id="songCacheThresholdSelector">
-              <label><input type="radio" name="songCacheThreshold" value="10"><span>10 秒</span></label>
-              <label><input type="radio" name="songCacheThreshold" value="30" checked><span>30 秒</span></label>
-              <label><input type="radio" name="songCacheThreshold" value="60"><span>60 秒</span></label>
-              <label><input type="radio" name="songCacheThreshold" value="120"><span>2 分钟</span></label>
-            </div>
-            <div class="item-desc" style="margin-top:4px;">避免只是划过一首歌就占用磁盘</div>
-          </div>
-          <div class="setting-item">
-            <div class="item-info">
-              <div class="item-label">已缓存歌曲</div>
-              <div class="item-desc" id="songCacheStats">正在统计…</div>
-            </div>
-            <button class="ios-btn secondary" id="exportSongCacheIndexBtn" type="button" style="padding:6px 12px;font-size:12px;">导出索引</button>
-            <button class="ios-btn secondary" id="clearSongCacheBtn" type="button" style="padding:6px 12px;font-size:12px; color:var(--error-color);">清空</button>
-          </div>
-          <div class="setting-item">
-            <div class="item-info">
-              <div class="item-label">AutoMix 智能混音</div>
-              <div class="item-desc">缓存命中时用 DJ 式过渡：变速保音高对齐节拍、在乐句边界切入、EQ 分频混合。需先开启歌曲缓存</div>
-            </div>
-            <label class="switch"><input type="checkbox" id="automixToggle" aria-label="AutoMix 智能混音"><span class="slider"></span></label>
-          </div>
-          <div class="item-desc" style="margin:-4px 0 8px 6px; font-size:12px; color:rgba(255,255,255,0.4);">
-            缓存不会自动删除，请定期清理以免占满磁盘
+            <label class="switch"><input type="checkbox" id="spatial3dToggle" aria-label="3D 丽音"><span class="slider"></span></label>
           </div>
         </div>
 
         <div class="settings-group">
           <div class="group-title">音频均衡器（10 段 EQ）</div>
-          <div class="item-desc" style="margin: -8px 0 12px 6px; font-size: 12px; color: rgba(255,255,255,0.4);">均衡器仅对网易云音源生效，酷狗音源暂不支持。</div>
+          <div class="item-desc group-note">均衡器仅对网易云音源生效，酷狗音源暂不支持。</div>
           <div class="setting-item">
             <div class="item-info">
               <div class="item-label">启用均衡器</div>
@@ -904,33 +714,235 @@
             <div class="eq-sliders" id="eqSliders" style="width: 100%; display: flex; flex-direction: column; gap: 12px;"></div>
           </div>
         </div>
+	      </div>
+
+      
+      <div class="settings-tab-content" data-tab="playback" role="tabpanel" id="settingsPanelPlayback" aria-labelledby="settingsTabPlayback">
 
         <div class="settings-group">
-          <div class="group-title">配置迁移</div>
+          <div class="group-title">播放器</div>
+          <div class="setting-item">
+            <div class="item-info">
+              <div class="item-label">自动混音过渡</div>
+              <div class="item-desc">切歌时自动混音衔接；不支持的音源改为普通淡入淡出。</div>
+            </div>
+            <label class="switch"><input type="checkbox" id="songTransitionToggle" aria-label="自动混音过渡"><span class="slider"></span></label>
+          </div>
+		          <div class="setting-item" data-mobile-hidden>
+            <div class="item-info">
+              <div class="item-label">桌面歌词</div>
+	              <div class="item-desc">通过悬浮歌词窗显示歌词（桌面端为 PiP 窗口，Android 为系统悬浮窗），开启后可在播放器右下角控制</div>
+	            </div>
+	            <label class="switch"><input type="checkbox" id="desktopLyricsToggle" aria-label="桌面歌词"><span class="slider"></span></label>
+	          </div>
+	          <div class="setting-item">
+	            <div class="item-info">
+	              <div class="item-label">记忆播放进度</div>
+	              <div class="item-desc">开启后再次播放同一首歌时，自动跳转到上次播放的时间点</div>
+	            </div>
+	            <label class="switch"><input type="checkbox" id="rememberProgressToggle" aria-label="记忆播放进度"><span class="slider"></span></label>
+	          </div>
+        </div>
+
+        <div class="settings-group" id="songCacheSettingsGroup" style="display:none;">
+          <div class="group-title">歌曲缓存</div>
+          <div class="setting-item">
+            <div class="item-info">
+              <div class="item-label">启用歌曲缓存</div>
+              <div class="item-desc">播放过的歌曲会自动缓存到本地，下次点开立即播放；断网也能完整收听（含封面与歌词）</div>
+            </div>
+            <label class="switch"><input type="checkbox" id="songCacheToggle" aria-label="启用歌曲缓存"><span class="slider"></span></label>
+          </div>
           <div class="setting-item vertical">
-            <div class="item-label">导入配置文件</div>
-            <div class="item-desc">导入从网页版"实验性功能 → 导出配置文件"导出的 JSON 文件，恢复播放列表与功能设置。API 密钥不随配置导出，导入后需重新输入。</div>
-            <button class="ios-btn primary" id="importConfigBtn" style="margin-top:8px;align-self:flex-start;">导入配置文件</button>
-            <input type="file" id="importConfigFile" accept=".json,application/json" style="display:none;">
+            <div class="item-label">播放多久后开始缓存</div>
+            <div class="segmented-control" id="songCacheThresholdSelector">
+              <label><input type="radio" name="songCacheThreshold" value="10"><span>10 秒</span></label>
+              <label><input type="radio" name="songCacheThreshold" value="30" checked><span>30 秒</span></label>
+              <label><input type="radio" name="songCacheThreshold" value="60"><span>60 秒</span></label>
+              <label><input type="radio" name="songCacheThreshold" value="120"><span>2 分钟</span></label>
+            </div>
+            <div class="item-desc">避免只是划过一首歌就占用磁盘</div>
+          </div>
+          <div class="setting-item">
+            <div class="item-info">
+              <div class="item-label">已缓存歌曲</div>
+              <div class="item-desc" id="songCacheStats">正在统计…</div>
+              <div class="item-desc">清空后已缓存的歌曲需重新下载，无法恢复。</div>
+            </div>
+            <button class="ios-btn secondary" id="exportSongCacheIndexBtn" type="button" style="padding:6px 12px;font-size:12px;">导出索引</button>
+            <button class="ios-btn secondary" id="clearSongCacheBtn" type="button" style="padding:6px 12px;font-size:12px; color:var(--error-color);">清空缓存</button>
+          </div>
+          <div class="setting-item">
+            <div class="item-info">
+              <div class="item-label">AutoMix 智能混音</div>
+              <div class="item-desc">缓存命中时用 DJ 式过渡：变速保音高对齐节拍、在乐句边界切入、EQ 分频混合。需先开启歌曲缓存</div>
+            </div>
+            <label class="switch"><input type="checkbox" id="automixToggle" aria-label="AutoMix 智能混音"><span class="slider"></span></label>
+          </div>
+          <div class="item-desc group-note">缓存不会自动删除，请定期清理以免占满磁盘</div>
+        </div>
+
+        <div class="settings-group" data-mobile-hidden>
+          <div class="group-title">迷你播放器</div>
+          <div class="setting-item">
+            <div class="item-info">
+              <div class="item-label">歌词胶囊</div>
+              <div class="item-desc">在迷你播放器中显示当前歌词胶囊</div>
+            </div>
+            <label class="switch"><input type="checkbox" id="miniPlayerLyricsPillToggle" aria-label="迷你播放器歌词胶囊"><span class="slider"></span></label>
           </div>
         </div>
       </div>
 
-      
-      <div class="settings-tab-content" data-tab="stats" role="tabpanel">
+      <div class="settings-tab-content" data-tab="shortcuts" role="tabpanel" id="settingsPanelShortcuts" aria-labelledby="settingsTabShortcuts">
         <div class="settings-group">
-          <div class="group-title">听歌统计</div>
-          <div id="statsContent" style="width:100%;min-height:200px;">
-            <div style="text-align:center;padding:30px;color:rgba(255,255,255,0.35);">
-              <i class="fas fa-chart-bar" style="font-size:24px;margin-bottom:8px;"></i>
-              <div>打开此页面查看你的听歌统计</div>
+          <div class="group-title">键盘快捷键</div>
+          <div class="setting-item vertical" style="gap:4px;">
+            <div class="item-desc" style="margin-bottom:8px;">以下快捷键在未输入文字时生效。按 <b>/</b> 可随时打开此页面。</div>
+            <div id="shortcutsList" style="width:100%;font-size:13px;line-height:2.2;color:rgba(255,255,255,0.8);">
+              <!-- 由 JS 动态填充 -->
             </div>
           </div>
         </div>
       </div>
 
       
-      <div class="settings-tab-content" data-tab="changelog" role="tabpanel">
+	      <div class="settings-tab-content" data-tab="account" role="tabpanel" id="settingsPanelAccount" aria-labelledby="settingsTabAccount">
+        <div class="settings-group">
+          <div class="group-title">酷狗账号验证</div>
+
+          <div class="qr-login-section" style="flex-wrap: wrap; align-items: stretch;">
+            <div style="display: flex; gap: 25px; align-items: center;">
+              <div class="qr-container" id="kugouQrContainer">
+                <img id="kugouQrImg" src="" style="display:none;">
+                <div class="qr-placeholder" id="kugouQrPlaceholder">等待获取</div>
+                <div class="qr-overlay" id="kugouQrOverlay">
+                  <i class="fas fa-redo"></i>
+                  <span>点击重试</span>
+                </div>
+              </div>
+              <div class="qr-info">
+                <div id="kugouQrStatus" class="status-text">就绪</div>
+                <button class="ios-btn primary" id="kugouRefreshQrBtn">获取二维码</button>
+              </div>
+            </div>
+
+          </div>
+
+          <div class="divider">或使用手机号验证</div>
+
+          <div class="setting-item vertical">
+            <input type="tel" id="kugouMobile" class="ios-input" placeholder="请输入手机号">
+            <div style="display: flex; gap: 12px; width: 100%;">
+              <input type="text" id="kugouCaptcha" class="ios-input" placeholder="验证码" style="flex: 1;">
+              <button id="kugouGetCaptchaBtn" class="ios-btn secondary" style="white-space: nowrap;">获取验证码</button>
+            </div>
+            <button id="kugouLoginBtn" class="ios-btn secondary" style="width: 100%;">手机号登录</button>
+            <div class="item-desc">手机号与验证码将发送给酷狗用于登录，本应用不保存。</div>
+          </div>
+
+          <div id="kugouAccountInfo" style="display: none; align-items: center; gap: 15px; margin-top: 18px;">
+            <img id="kugouAvatar" src="" style="width: 65px; height: 65px; border-radius: 50%; object-fit: cover; border: 2px solid var(--primary-color); background: rgba(255,255,255,0.1);">
+            <div style="display: flex; flex-direction: column; gap: 10px;">
+              <div style="font-size: 15px; font-weight: 600;" class="item-label" id="kugouNicknameLabel">当前账号：未知</div>
+              <div style="display: flex; gap: 8px;">
+                <button id="kugouTestTokenBtn" class="ios-btn secondary" style="padding: 6px 12px; font-size: 12px;">测试有效性</button>
+                <button id="kugouLogoutBtn" class="ios-btn secondary" style="padding: 6px 12px; font-size: 12px; color: var(--error-color);">退出登录</button>
+              </div>
+              <div class="item-desc">退出后酷狗音源与 VIP 权益将不可用，需要重新登录。</div>
+            </div>
+          </div>
+
+          <div class="settings-group" style="margin-top: 26px; margin-bottom: 0;">
+            <div class="group-title">概念版 VIP</div>
+            <div class="setting-item vertical">
+              <div class="vip-card">
+                <div class="vip-card-head">
+                  <div class="vip-icon"><i class="fas fa-crown"></i></div>
+                  <div class="vip-id">
+                    <span class="vip-title" id="kugouVipStatusText">VIP 身份：未登录</span>
+                    <span class="vip-badge" id="kugouVipStatusPill">未登录</span>
+                  </div>
+                </div>
+                <div class="vip-card-body">
+                  <p class="vip-desc" id="kugouVipDetailText">登录后自动同步你的 VIP 状态，每天首次打开应用时会尝试领取当日权益。</p>
+                </div>
+              </div>
+            </div>
+            <div class="setting-item">
+              <div class="item-info">
+                <div class="item-label">每天首次打开时自动领取</div>
+                <div class="item-desc">开启后每天打开应用时自动领取一次当日 VIP 权益；失败也不会重复提示。</div>
+              </div>
+              <label class="switch"><input type="checkbox" id="kugouVipAutoToggle" aria-label="每天首次打开时自动领取 VIP 权益"><span class="slider"></span></label>
+            </div>
+            <div class="setting-item vertical">
+              <div class="vip-actions">
+                <button id="kugouVipRefreshBtn" class="ios-btn secondary" type="button"><i class="fas fa-sync-alt"></i> 刷新状态</button>
+                <button id="kugouVipAutoBtn" class="ios-btn primary" type="button"><i class="fas fa-bolt"></i> 领取并升级</button>
+              </div>
+              <div class="vip-tip" id="kugouVipProgressText">实际权益以酷狗返回为准；领取进度会实时显示在下方。</div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      
+      <div class="settings-tab-content" data-tab="experimental" role="tabpanel" id="settingsPanelExperimental" aria-labelledby="settingsTabExperimental">
+        <div class="settings-group">
+          <div class="group-title">实验性功能</div>
+          <div class="setting-item">
+            <div class="item-info">
+              <div class="item-label">MV 播放功能</div>
+              <div class="item-desc">开启后 FAB 快捷菜单将显示 MV 按钮。MV 解析依赖第三方接口，可能不稳定或无法播放。</div>
+            </div>
+            <label class="switch"><input type="checkbox" id="mvFeatureToggle" aria-label="MV 播放功能"><span class="slider"></span></label>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="group-title">自定义接口</div>
+          <div class="setting-item vertical">
+            <div class="item-label">酷狗接口地址</div>
+            <input type="text" class="ios-input" id="kugouApiBaseInput" autocomplete="off" spellcheck="false" placeholder="留空使用默认接口（https://api-kugou.harmoniamusicplayer.dpdns.org）">
+            <div class="item-desc">
+              仅改变酷狗音源的接口，不影响网易云音源。仅支持由 <a href="https://github.com/MakcRe/KuGouMusicApi" target="_blank" rel="noopener noreferrer" style="color: var(--primary-color); text-decoration: underline;">MakcRe/KuGouMusicApi</a> 项目部署的接口，其他项目不保证兼容。保存后会刷新页面；HTTPS 页面无法访问 http:// 本地接口。
+            </div>
+            <div class="item-desc" id="kugouApiBaseStatus" style="margin-top: 4px;">当前生效：默认接口</div>
+            <div style="margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap;">
+              <button class="ios-btn primary" id="kugouApiBaseSaveBtn" type="button">保存并刷新</button>
+              <button class="ios-btn secondary" id="kugouApiBaseResetBtn" type="button">恢复默认</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 歌词缓存管理 -->
+
+
+
+
+
+        <!-- 歌曲缓存管理：默认隐藏，仅当平台桥可用（Windows/Android 客户端）时由 JS 显示 -->
+
+
+      </div>
+
+      
+      <div class="settings-tab-content" data-tab="stats" role="tabpanel" id="settingsPanelStats" aria-labelledby="settingsTabStats">
+        <div class="settings-group">
+          <div class="group-title">听歌统计</div>
+          <div id="statsContent" style="width:100%;min-height:200px;">
+            <div style="text-align:center;padding:30px;color:var(--text-note);">
+              <i class="fas fa-chart-bar" style="font-size:24px;margin-bottom:8px;"></i>
+              <div>打开此页面查看听歌统计</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      
+      <div class="settings-tab-content" data-tab="changelog" role="tabpanel" id="settingsPanelChangelog" aria-labelledby="settingsTabChangelog">
         <div class="settings-group">
           <div class="group-title">最新开发进度</div>
           <div class="setting-item vertical" style="gap:0;">
@@ -939,9 +951,9 @@
               <a href="https://github.com/beststoryilove/Harmonia-MusicPlayer/issues/7" target="_blank" rel="noopener noreferrer" style="color:var(--primary-color);">查看原帖</a>
               <button id="devProgressRefresh" type="button" style="margin-left:8px;padding:3px 10px;font-size:12px;border-radius:6px;border:1px solid rgba(255,255,255,0.15);background:rgba(255,255,255,0.06);color:rgba(255,255,255,0.8);cursor:pointer;">获取最新开发进度</button>
             </div>
-            <div id="devProgressTime" style="font-size:11px;color:rgba(255,255,255,0.35);margin-bottom:6px;"></div>
-            <div id="devProgressContent" style="width:100%;font-size:13px;line-height:1.8;color:rgba(255,255,255,0.75);">
-              <div style="text-align:center;padding:16px;color:rgba(255,255,255,0.35);">正在获取…</div>
+            <div id="devProgressTime" style="font-size:12px;color:var(--text-note);margin-bottom:6px;" role="status" aria-live="polite"></div>
+            <div id="devProgressContent" style="width:100%;font-size:13px;line-height:1.8;color:rgba(255,255,255,0.75);" aria-live="polite">
+              <div style="text-align:center;padding:16px;color:rgba(255,255,255,0.35);"><span class="sr-only">服务状态：</span>正在获取…</div>
             </div>
           </div>
         </div>
@@ -949,8 +961,8 @@
           <div class="group-title">更新日志</div>
           <div class="setting-item vertical" style="gap:0;">
             <div class="item-desc" style="margin-bottom:8px;">数据来源：GitHub Releases · <a href="https://github.com/beststoryilove/Harmonia-MusicPlayer/releases" target="_blank" rel="noopener noreferrer" style="color:var(--primary-color);">查看全部</a></div>
-            <div id="changelogContent" style="width:100%;font-size:13px;line-height:1.8;color:rgba(255,255,255,0.75);max-height:55vh;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,0.12) transparent;">
-              <div style="text-align:center;padding:30px;color:rgba(255,255,255,0.35);">
+            <div id="changelogContent" style="width:100%;font-size:13px;line-height:1.8;color:rgba(255,255,255,0.75);max-height:55vh;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,0.12) transparent;" aria-live="polite">
+              <div style="text-align:center;padding:30px;color:var(--text-note);">
                 <i class="fas fa-spinner fa-spin"></i> 正在加载更新日志…
               </div>
             </div>
@@ -959,7 +971,7 @@
       </div>
 
       
-      <div class="settings-tab-content" data-tab="about" role="tabpanel">
+      <div class="settings-tab-content" data-tab="about" role="tabpanel" id="settingsPanelAbout" aria-labelledby="settingsTabAbout">
         <div class="settings-group">
           <div class="group-title">关于 Harmonia</div>
           <div class="setting-item vertical about-hero-card">
@@ -970,7 +982,7 @@
                 <div class="item-desc">在线音乐播放器 · AMLL 逐字歌词 · 多音源歌词支持</div>
               </div>
             </div>
-            <div class="about-app-desc">感谢使用 Harmonia。你可以通过以下入口查看项目源码、加入 QQ 群反馈问题。</div>
+            <div class="about-app-desc">感谢使用 Harmonia。可通过以下入口查看项目源码、加入 QQ 群反馈问题。</div>
           </div>
         </div>
 
@@ -1002,6 +1014,16 @@
           </div>
         </div>
 
+
+        <div class="settings-group">
+          <div class="group-title">配置迁移</div>
+          <div class="setting-item vertical">
+            <div class="item-label">导入配置文件</div>
+            <div class="item-desc">导入从网页版"实验性功能 → 导出配置文件"导出的 JSON 文件。导入后将覆盖当前的播放列表与功能设置，建议先导出备份。API 密钥不随配置导出，导入后需重新输入。</div>
+            <button class="ios-btn primary" id="importConfigBtn" style="margin-top:8px;align-self:flex-start;">导入配置文件</button>
+            <input type="file" id="importConfigFile" accept=".json,application/json" style="display:none;">
+          </div>
+        </div>
         <div class="settings-group">
           <div class="group-title">法律声明</div>
           <div class="setting-item vertical">
@@ -1032,6 +1054,7 @@
 
     
     </div>
+	    <button class="settings-close-btn" id="settingsModalClose" aria-label="关闭设置"><i class="fas fa-times"></i></button>
   </div>
 </div>
 
@@ -1048,7 +1071,7 @@
   <div class="sidebar dialog__surface" id="sidebar" role="dialog" aria-modal="true" aria-labelledby="playlistTitle" tabindex="-1">
     <div class="sidebar-header">
       <div class="sidebar-title dialog__title" id="playlistTitle" tabindex="-1">播放列表</div>
-      <button class="sidebar-close" id="sidebarClose" aria-label="关闭播放列表">
+      <button type="button" class="sidebar-close" id="sidebarClose" aria-label="关闭播放列表">
         <i class="fas fa-times"></i>
       </button>
     </div>
@@ -1063,7 +1086,7 @@
     <div class="sidebar-search-sort-container">
       <div class="sidebar-search-container">
         <input type="text" class="sidebar-search-input" id="sidebarSearchInput" placeholder="搜索当前列表…" />
-        <button class="sidebar-search-clear" id="sidebarSearchClear" title="清除搜索" aria-label="清除搜索">
+        <button type="button" class="sidebar-search-clear" id="sidebarSearchClear" title="清除搜索" aria-label="清除搜索">
           <i class="fas fa-times"></i>
         </button>
       </div>
@@ -1120,7 +1143,7 @@
       <!-- 歌单详情 -->
       <div id="playlistDetailView">
         <div class="playlist-detail-header">
-          <button class="back-to-playlists" id="backToPlaylists" aria-label="返回歌单"><i class="fas fa-chevron-left"></i></button>
+          <button type="button" class="back-to-playlists" id="backToPlaylists" aria-label="返回歌单"><i class="fas fa-chevron-left"></i></button>
           <div class="playlist-detail-meta">
             <div class="playlist-detail-name" id="playlistDetailName">歌单名称</div>
             <div class="playlist-detail-count" id="playlistDetailCount">0 首</div>
@@ -1171,10 +1194,10 @@
             <div class="artist-album" id="nowPlayingArtist">未知歌手</div>
           </div>
           <div class="meta-actions">
-            <svg id="playerStarBtn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="cursor:pointer">
+            <svg id="playerStarBtn" role="button" tabindex="0" aria-label="添加到收藏" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="cursor:pointer">
               <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
             </svg>
-            <svg id="playerMoreBtn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="cursor:pointer" title="更多" aria-label="更多播放控制">
+            <svg id="playerMoreBtn" role="button" tabindex="0" aria-label="更多播放控制" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="cursor:pointer" title="更多">
               <circle cx="12" cy="12" r="1"></circle>
               <circle cx="19" cy="12" r="1"></circle>
               <circle cx="5" cy="12" r="1"></circle>
@@ -1211,7 +1234,7 @@
         <!-- 音量 -->
         <div class="volume-section">
           <div class="volume-icon">
-            <svg viewBox="0 0 24 24" fill="currentColor">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M11 5L6 9H2v6h4l5 4V5z"/>
             </svg>
           </div>
@@ -1223,7 +1246,7 @@
             <input type="range" class="volume-slider" id="volumeSlider" min="0" max="1" step="0.01" value="0.7" />
           </div>
           <div class="volume-icon large">
-            <svg viewBox="0 0 24 24">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M11 5L6 9H2v6h4l5 4V5z"/>
               <path d="M15.54 8.46a5 5 0 0 1 0 7.07" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
               <path d="M19.07 4.93a10 10 0 0 1 0 14.14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
@@ -1262,10 +1285,10 @@
     <div class="mv-modal-content">
       <div class="mv-modal-header">
         <h3 class="mv-modal-title" id="mvModalTitle">加载中…</h3>
-        <button class="mv-fetch-btn" id="mvFetchBtn">
+        <button type="button" class="mv-fetch-btn" id="mvFetchBtn">
           <i class="fas fa-download"></i> 解析当前歌曲 MV
         </button>
-        <button class="mv-modal-close" id="mvModalClose">
+        <button type="button" class="mv-modal-close" id="mvModalClose" aria-label="关闭 MV 播放">
           <i class="fas fa-times"></i>
         </button>
       </div>
@@ -1291,7 +1314,7 @@
     <div class="poster-modal-content liquid-glass">
       <div class="poster-modal-header">
         <span style="font-weight:600;font-size:16px;">分享卡片</span>
-        <button class="poster-modal-close" id="posterModalClose" aria-label="关闭分享卡片"><i class="fas fa-times"></i></button>
+        <button type="button" class="poster-modal-close" id="posterModalClose" aria-label="关闭分享卡片"><i class="fas fa-times"></i></button>
       </div>
 
       <!-- 模板切换：role=tablist 让读屏软件识别为标签页。
@@ -1343,9 +1366,9 @@
   <div class="modal-overlay player-content-overlay" id="playerContentOverlay" role="dialog" aria-modal="true" aria-labelledby="pmContentTitle">
     <div class="player-content-modal">
       <div class="player-content-header">
-        <button class="pm-content-back" id="pmContentBack"><i class="fas fa-chevron-left"></i></button>
+        <button type="button" class="pm-content-back" id="pmContentBack" aria-label="返回更多菜单"><i class="fas fa-chevron-left"></i></button>
         <h3 class="pm-content-title" id="pmContentTitle">睡眠定时</h3>
-        <button class="player-more-close" id="playerMoreClose"><i class="fas fa-times"></i></button>
+        <button type="button" class="player-more-close" id="playerMoreClose" aria-label="关闭更多菜单"><i class="fas fa-times"></i></button>
       </div>
       <div class="player-content-body">
         <!-- 睡眠定时 -->
@@ -1390,11 +1413,10 @@
             <button class="pm-add-to-playlist" id="pmRemoveFromPlaylist"><i class="fas fa-minus"></i> 从歌单移除</button>
           </div>
         </div>
-        <!-- 歌曲评论（酷狗 /comment/music，匿名只读；主列表 ↔ 楼中楼子视图） -->
+        <!-- 歌曲评论（酷狗 /comment/music，匿名只读；楼中楼为主列表内联展开） -->
         <div class="pm-section" data-section="comments" style="display:none;">
           <div class="pm-section-body cmt-body">
-            <!-- 主评论列表视图 -->
-            <div class="cmt-view" id="cmtViewMain">
+            <div class="cmt-view">
               <div class="cmt-header">
                 <div class="cmt-song" id="cmtSongTitle">—</div>
                 <div class="cmt-count" id="cmtCount"></div>
@@ -1404,20 +1426,6 @@
                 <button class="cmt-page-btn" id="cmtPrev" type="button">上一页</button>
                 <span class="cmt-page-info" id="cmtPageInfo">1 / 1</span>
                 <button class="cmt-page-btn" id="cmtNext" type="button">下一页</button>
-              </div>
-            </div>
-            <!-- 楼中楼视图（评论下的回复，独立界面避免主列表被拉长） -->
-            <div class="cmt-view" id="cmtViewReplies" style="display:none;">
-              <div class="cmt-replies-head">
-                <button class="cmt-back" id="cmtBackToComments" type="button"><i class="fas fa-chevron-left"></i> 返回评论</button>
-                <div class="cmt-replies-title" id="cmtRepliesTitle"></div>
-              </div>
-              <div class="cmt-parent" id="cmtParentComment"></div>
-              <div class="cmt-list cmt-replies-list" id="cmtRepliesList"></div>
-              <div class="cmt-pager">
-                <button class="cmt-page-btn" id="cmtRepPrev" type="button">上一页</button>
-                <span class="cmt-page-info" id="cmtRepPageInfo">1 / 1</span>
-                <button class="cmt-page-btn" id="cmtRepNext" type="button">下一页</button>
               </div>
             </div>
           </div>
@@ -1451,6 +1459,9 @@
 <script src="js/lib/settings-search.js?v=1"></script>
 <!-- 分享卡片绘制库（非 defer：main.js 是 defer，须保证其执行时 HarmoniaShareCards 已存在） -->
 <script src="js/lib/share-cards.js?v=1"></script>
+<!-- 酷狗「歌曲评论」纯函数库（非 defer：main.js 是 defer，本文件须先执行完；与 pure.js 同理）。
+     承载引用链解析 / 回复对象判定 / 字段归一 / HTML 片段渲染，暴露 window.HarmoniaKugouComments。 -->
+<script src="js/lib/kugou-comments.js?v=1"></script>
 <!-- 站内图片查看器（评论配图灯箱；非 defer：main.js 是 defer，须先执行完） -->
 <script src="js/lib/image-viewer.js?v=1"></script>
 <!-- 新液态玻璃折射引擎（仅桌面 Chromium 启用；须早于 main.js 以便初始化时读取） -->
@@ -1484,6 +1495,8 @@
 <script defer src="js/fab-island.js?v=1"></script>
 <!-- 统一窗口生命周期控制器（defer，须早于 main.js：main.js 要用 window.HarmoniaDialogManager 接线） -->
 <script defer src="js/dialog-manager.js"></script>
+<!-- Android 悬浮歌词适配层（defer，先于 main.js：main.js 启动时调用其入口分派） -->
+<script defer src="js/platform-android.js?v=1"></script>
 <script defer src="js/main.js"></script>
 </body>
 </html>
