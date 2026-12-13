@@ -347,6 +347,33 @@
    * （实测：feDisplacementMap.scale 26→0，176,016 个像素逐像素差 0）。
    * 唯一能让折射可见的办法，是把栏内图标重绘一份进镜片里，让位移去弯它。
    */
+  /**
+   * 创建 / 复用镜片元素。
+   *
+   * 2026-12-12 第六次重做：镜片**不再常驻**，只在「按住」期间存在。
+   * 静止态没有镜片 → 没有那块「压在图标上的深色圆盘」，
+   * 也就没有用户反馈的「没有液态玻璃效果的常驻镜片」。
+   *
+   * DOM 结构（三层，比旧版多一层「玻璃层」）：
+   *   .fab-lens              定位 + **整体缩放**（scale(--lens-sx/--lens-sy)）
+   *     ├ .fab-lens-glass     镜片外观（底色/受光/投影）—— 跟着缩放
+   *     └ .fab-lens-clone     SVG 滤镜 + 裁切（镜片形状）
+   *        └ .fab-lens-clone-row  图标副本行 —— **反向缩放**抵消镜片的缩放
+   *
+   * 为什么副本行要反向缩放（关键几何修正）：
+   *   镜片被压扁时，它盖住的图标也跟着被压扁 → 镜面里的图标与栏内图标
+   *   纵向错位约 7px，且原件与副本叠成「重影」。
+   *   物理上，玻璃被压扁时**背后的东西不会变形**，变形的是玻璃。
+   *   所以副本行必须把镜片的缩放抵消掉（scale(1/S)），
+   *   镜面里的图标才与栏内图标逐像素重合。
+   *   见 layoutCloneRow() 的坐标契约。
+   *
+   * 另外在镜片内挂一个「选中色图标副本」层（.fab-lens-clone），
+   * 用来给 SVG 位移滤镜提供**可被弯折的内容**。
+   * 为什么需要它：纯黑页面没有亮度梯度，位移型折射在常值场上是恒等变换
+   * （实测：feDisplacementMap.scale 26→0，176,016 个像素逐像素差 0）。
+   * 唯一能让折射可见的办法，是把栏内图标重绘一份进镜片里，让位移去弯它。
+   */
   function ensureLens() {
     if (inst.lensEl) return inst.lensEl;
     var el = global.document.createElement('div');
@@ -356,8 +383,16 @@
     inst.track.appendChild(el);
     inst.lensEl = el;
 
+    /* 玻璃层：镜片的外观。独立成层是为了让它跟着镜片的缩放变形，
+       而副本层必须**不**跟着变形（否则错位）。 */
+    var glass = global.document.createElement('div');
+    glass.className = 'fab-lens-glass';
+    glass.setAttribute('aria-hidden', 'true');
+    el.appendChild(glass);
+    inst.glassEl = glass;
+
     /* 副本层：外层承载 SVG 滤镜（它是镜片尺寸，位移图与它对齐），
-       内层与轨道等宽、由 syncCloneRow() 反向平移，使副本坐标原点与栏上原件重合。 */
+       内层由 layoutCloneRow() 定位与反向缩放。 */
     var clone = global.document.createElement('div');
     clone.className = 'fab-lens-clone';
     clone.setAttribute('aria-hidden', 'true');
@@ -369,29 +404,27 @@
     inst.cloneRow = row;
 
     applyLensGlass(el);
-    /* 静止态是板（76×64），先按板的尺寸建一次 */
+    /* 静止态镜片不可见，但元素必须存在（滤镜与几何要先备好） */
     applyCloneFilter(68, 56);
     return el;
   }
 
   /**
-   * 让副本与栏上原件**像素级对齐**（同时按需重建副本内容）。
+   * 给每一项补上文字标签的**副本**内容，并按**原件的实际几何**定位。
    *
-   * 副本必须与栏上**同构**：同样的节点类型、同样的标签文字、同样的顺序，
-   * 尺寸由 CSS 保证一致（68×56 / 圆角 28 / gap 4）。
+   * 副本必须与栏上**同构**：同样的节点类型、同样的标签文字、同样的顺序。
    * 用 cloneNode(true) 而不是拼 innerHTML：Font Awesome 的
    * `<i class="fas fa-xxx">` 与播放列表的内联 SVG 是两类不同节点，
    * 克隆要保留原始类名，否则图标要么不渲染、要么丢 .no-fa 兜底。
    *
-   * 坐标契约（三个坑都实际踩过）：
-   *   1. 镜片 left:0 对齐的是栏体的 **padding box**，不是 border box ——
-   *      所以基准要用 `getBoundingClientRect().left + clientLeft`，
-   *      否则左右各差 1px（border 宽度）。
-   *   2. 镜片横向定位**只用 transform**，不用 margin-left：
-   *      副本要反向平移 -lensLeft，若镜片自己还带 margin-left，
-   *      反向量就多/少一个 margin（实测差 38px，副本整段错位）。
-   *   3. 副本内层宽度取栏体 `clientWidth`（padding box 宽），
-   *      不能用 offsetWidth（含 border）—— 用错会让最后一项偏 2px。
+   * ⚠️ 2026-12-12 的关键修正：**副本按原件的实际位置与尺寸绝对定位**。
+   *   旧实现让副本行「与轨道等宽 + 反向平移」，并把副本宽度写死 56/68px。
+   *   两条在窄屏下都会错位（实测 dx 最大 -9.7px）：
+   *     · 窄屏下播放列表按钮是 68px 宽、其余项是 56px —— 写死必错；
+   *     · 副本行原本 `justify-content:center`，而轨道是左对齐，
+   *       起点差 = (轨道宽 − 副本总宽)/2，桌面端实测 -8px。
+   *   现在改为：每个副本取原件的**实际 rect**，写进内联 left/top/width/height。
+   *   这样无论栏宽、项宽、可见项数怎么变，副本都与原件逐像素重合。
    */
   function syncCloneRow() {
     if (!inst || !inst.cloneRow) return;
@@ -432,35 +465,68 @@
         row.appendChild(c);
       }
     }
-    /* 对齐：副本原点 == 栏体 padding box 原点 */
-    var lensLeft = inst.cloneLeft;
-    if (lensLeft === undefined || lensLeft === null) lensLeft = 0;
-    row.style.width = inst.menu.clientWidth + 'px';
-    row.style.transform = 'translateX(' + (-lensLeft) + 'px)';
+    layoutCloneRow();
   }
 
   /**
-   * 给镜片接「液态玻璃」。
+   * 按原件的实际几何**逐项定位**副本，并让副本行反向缩放以抵消镜片的缩放。
    *
-   * 两套材质，按用户当前选用的玻璃样式自动决定（用户确认「A + B 都做」）：
+   * 坐标契约（三层变换，必须同时成立，缺一项就错位）：
    *
-   *  A) **CSS 光学模拟（默认，见 css/fab-island.css 的 .fab-lens）**
-   *     iOS 的镜片不是一块纯色 —— 它有一圈受光的亮边、顶部的内高光、
-   *     以及落在栏体上的柔和投影。这些都能用多层 inset/外阴影做出来，
-   *     且不产生嵌套 backdrop-filter（栏体已是唯一滤镜承载者）。
+   *   ① .fab-lens-clone（镜片盒子，inset:0）吃 scale(--lens-sx, --lens-sy)
+   *      —— 裁切窗口与被压扁的玻璃**同形**。
+   *   ② .fab-lens-clone-row 位于 left:50% / top:50%
+   *      ⇒ 行的原点 = 镜片的**中心**（与 ① 的缩放原点重合）。
+   *      行吃 scale(1/S) 且 transform-origin: 0 0
+   *      ⇒ 反向缩放绕行原点（= 镜片中心）发生，不甩偏。
+   *   ③ 每个副本按「原件中心 − 镜片中心」的偏移绝对定位。
    *
-   *  B) **真折射**：当引擎处于启用态（用户在设置里选了「折射」玻璃样式）
-   *     且当前环境支持时，把镜片动态注册进液态玻璃引擎，
-   *     让它拥有自己的位移图 + feDisplacementMap。
-   *     注册成功后给镜片加 .lg-refract 类，让 CSS 的模拟光学让位 ——
-   *     否则「模拟高光」会和「真折射带」叠一起，边缘发脏。
+   * 合成结果：副本在镜面里的落点 = 镜片中心 + (原件中心 − 镜片中心)
+   *          = 原件中心。也就是**镜面里的图标与栏内图标逐像素重合**。
    *
-   * 为什么默认走 A：真折射需要背景有可折射的内容，而本页背景是纯黑
-   * （--bg-dark:#000），折射黑背景等于没有效果（实测确认：
-   * 加了真折射后渲染结果与纯色几乎无差别，只多一圈淡鬼影）。
-   * 所以 A 是「在深色背景上真的看得出玻璃感」的那一套，
-   * B 则留给确实开启了折射样式的用户。
+   * ⚠️ 为什么必须反向缩放：玻璃被压扁时，**背后的东西不会变形**，
+   *    变形的是玻璃。若不反向缩放，镜面里的图标就是「被压扁的图标」，
+   *    与栏内图标纵向错位约 7px，且与原件叠成「重影」
+   *    （用户实测反馈 ④-3「镜片内反射的图标与菜单底部的图标错位」）。
    */
+  function layoutCloneRow() {
+    if (!inst || !inst.cloneRow || !inst.lensEl) return;
+    var row = inst.cloneRow;
+    var lens = inst.lensEl;
+    var tr = inst.track.getBoundingClientRect();
+
+    /* 镜片中心（视口坐标）：style.left 是相对轨道左边缘的中心 x */
+    var lensCx = inst.lensCenter === null || inst.lensCenter === undefined
+      ? 0 : inst.lensCenter;
+    var lensCenterAbsX = tr.left + lensCx;
+    /* 镜片纵向居中于轨道（CSS: top:50% + translateY(-50%)） */
+    var lensCenterAbsY = tr.top + tr.height / 2;
+
+    /* ② 反向缩放：抵消镜片整体的 scale（1/S）。
+       缩放量的真相在 inst.lensSx / inst.lensSy（由 applyLensGel 写入），
+       不读回内联样式 —— 读回解析会引入浮点误差，
+       且部分环境（测试桩）没有 style.getPropertyValue。 */
+    var sx = inst.lensSx > 0 ? inst.lensSx : 1;
+    var sy = inst.lensSy > 0 ? inst.lensSy : 1;
+    row.style.setProperty('--lens-inv-sx', (1 / sx).toFixed(5));
+    row.style.setProperty('--lens-inv-sy', (1 / sy).toFixed(5));
+
+    /* ③ 逐个副本按「原件中心 − 镜片中心」的偏移绝对定位 */
+    var kids = row.children;
+    var src = pickCandidates();
+    for (var i = 0; i < kids.length && i < src.length; i++) {
+      var c = kids[i];
+      var r = src[i].getBoundingClientRect();
+      if (!r || !(r.width > 0)) continue;
+      var dx = (r.left + r.width / 2) - lensCenterAbsX;
+      var dy = (r.top + r.height / 2) - lensCenterAbsY;
+      c.style.width = r.width + 'px';
+      c.style.height = r.height + 'px';
+      /* 副本盒子的左上角 = 它的中心 − 半宽/半高 */
+      c.style.left = (dx - r.width / 2).toFixed(2) + 'px';
+      c.style.top = (dy - r.height / 2).toFixed(2) + 'px';
+    }
+  }
   function applyLensGlass(el) {
     if (!el) return;
     var engine = global.HarmoniaLiquidGlassV2;
@@ -588,6 +654,50 @@
    * @param {number} speed  水平速度（px/ms，带符号）
    * @param {boolean} live  true = 正在移动（用平滑衰减）；false = 直接归零
    */
+  /* ================================================================
+     镜片的两种形变：**按压**（press）与**速度**（gel）
+     ================================================================
+     iOS 的镜片不是一块刚性滑块：它在移动时**沿运动方向拉长、垂直方向压扁**，
+     并保持**面积不变**；停下时回弹到原形。实测记录里称为 gel
+     （「it flattens by about 5% at 300 dp a second and rounds back up when it stops」）。
+
+     ⚠️ 2026-12-12 关键修正：用户要的是「**按着**就变扁」，
+        而旧的 gel 是**速度驱动**的 —— 按住不动时速度为 0 → 形变归零，
+        所以实际表现是「按住不变扁、拖动才变扁」，与用户诉求正好相反。
+        现在拆成两层：
+          · press：按压形变。**按下即生效**，与是否移动无关。
+                   这才是用户要的「按着就变扁」。
+          · gel  ：速度形变。拖动时的**附加**效果（叠乘在 press 之上）。
+        合成：lens-sx = press-sx × gel-sx，lens-sy = press-sy × gel-sy。
+
+     ⚠️ 为什么形变用 CSS 变量 + transform，不碰 width/height：
+        改 width/height 会触发布局重排（layout thrashing），
+        而 transform 走合成器，60fps 下更稳。
+        形变范围刻意克制：iOS 的镜片是「轻微」形变，过度拉伸会显得廉价。
+     ================================================================ */
+
+  /* 按压形变常量：按住时镜片被「按扁」的比例 */
+  var PRESS_SX = 1.06;       /* 按下时略微横向摊开（像手指压扁一颗玻璃珠） */
+  var PRESS_SY = 0.86;       /* 纵向压扁到 86% —— 「按着就变扁」的观感 */
+
+  /* 形变常量 */
+  var GEL_MAX_STRETCH = 0.28;   /* 最大水平拉伸比例（1 + 0.28 = 1.28×） */
+  var GEL_REF_SPEED = 1.6;      /* 达到最大拉伸所需的参考速度（px/ms） */
+  var GEL_HALFLIFE = 55;        /* 停止后速度衰减的**半衰期**（ms） */
+  var GEL_EPSILON = 0.0015;     /* 小于此值视为已静止，直接归零 */
+
+  /**
+   * 把「按压形变 × 速度形变」合成后写到镜片上。
+   *
+   * @param {number} speed  水平速度（px/ms，带符号）；0 表示没有速度形变
+   * @param {boolean} live  true = 正在移动（用平滑衰减）；false = 直接归零
+   *
+   * 写出的变量：
+   *   --lens-sx / --lens-sy     镜片**整体**的缩放（CSS 与副本行用它）
+   *   --press-sx / --press-sy   按压形变分量（记录用，便于断言）
+   *   --gel-sx / --gel-sy       速度形变分量（1/1 = 没有速度形变）
+   *   副本行的 --lens-inv-sx/sy  反向缩放（抵消镜片的缩放，防止错位）
+   */
   function applyLensGel(speed, live) {
     if (!inst || !inst.lensEl) return;
     var stretch = 0;
@@ -597,21 +707,46 @@
       var norm = Math.min(Math.abs(speed) / GEL_REF_SPEED, 1);
       stretch = Math.sqrt(norm) * GEL_MAX_STRETCH;
     }
-    if (Math.abs(stretch) < GEL_EPSILON) {
-      inst.lensEl.style.setProperty('--gel-sx', '1');
-      inst.lensEl.style.setProperty('--gel-sy', '1');
+    var gelSx = 1, gelSy = 1;
+    if (Math.abs(stretch) >= GEL_EPSILON) {
+      gelSx = 1 + stretch;
+      /* 等面积：压扁量 = 1 / 拉伸量，视觉上像被拉长的液体 */
+      gelSy = 1 / gelSx;
+      inst.lensEl.classList.add('fab-lens-gel');
+    } else {
       inst.lensEl.classList.remove('fab-lens-gel');
-      return;
     }
-    var sx = 1 + stretch;
-    /* 等面积：压扁量 = 1 / 拉伸量，视觉上像被拉长的液体 */
-    var sy = 1 / sx;
-    inst.lensEl.style.setProperty('--gel-sx', sx.toFixed(4));
-    inst.lensEl.style.setProperty('--gel-sy', sy.toFixed(4));
-    inst.lensEl.classList.add('fab-lens-gel');
+
+    /* ⚠️ press 是**恒定**的（按下就压扁），gel 是附加量，两者叠乘。
+       副本行按最终的 --lens-* 反向缩放，镜面里的图标才不会被压扁。 */
+    var lensSx = PRESS_SX * gelSx;
+    var lensSy = PRESS_SY * gelSy;
+    /* ⚠️ 缩放量**同时**记进 inst：它是「镜片当前缩放」的唯一真相。
+       （不靠读回内联样式：getPropertyValue 在部分环境/测试桩上不可用，
+        而且读回解析会引入浮点误差。） */
+    inst.lensSx = lensSx;
+    inst.lensSy = lensSy;
+    inst.lensEl.style.setProperty('--gel-sx', gelSx.toFixed(4));
+    inst.lensEl.style.setProperty('--gel-sy', gelSy.toFixed(4));
+    inst.lensEl.style.setProperty('--press-sx', PRESS_SX.toFixed(4));
+    inst.lensEl.style.setProperty('--press-sy', PRESS_SY.toFixed(4));
+    inst.lensEl.style.setProperty('--lens-sx', lensSx.toFixed(4));
+    inst.lensEl.style.setProperty('--lens-sy', lensSy.toFixed(4));
+    /* 副本行反向缩放：抵消镜片整体的 scale，
+       否则镜面里的图标跟着被压扁 → 与栏内图标错位（用户实测反馈 ④-3）。 */
+    if (inst.cloneRow) {
+      inst.cloneRow.style.setProperty('--lens-inv-sx', (1 / lensSx).toFixed(5));
+      inst.cloneRow.style.setProperty('--lens-inv-sy', (1 / lensSy).toFixed(5));
+    }
   }
 
-  /** 停止形变并归零 */
+  /**
+   * 停止**速度**形变（保留按压压扁 —— 按住时镜片就该是扁的）。
+   *
+   * ⚠️ 旧实现在这里把 --gel-sx/--gel-sy 归零，同时也就把「按压」一起归零了。
+   *    新实现里按压是**恒定**的（PRESS_SX / PRESS_SY），
+   *    这里只把速度分量去掉 —— 松手前镜片仍然是扁的。
+   */
   function resetLensGel() {
     if (inst) {
       inst.gelSpeed = 0;
@@ -619,19 +754,9 @@
       /* rAF 可能在 destroy 后才跑到这一帧 → 用 inst 判空兜底 */
     }
     if (!inst || !inst.lensEl) return;
-    inst.lensEl.style.setProperty('--gel-sx', '1');
-    inst.lensEl.style.setProperty('--gel-sy', '1');
-    inst.lensEl.classList.remove('fab-lens-gel');
+    applyLensGel(0, false);
     notifyLensResized();
   }
-
-  /**
-   * 通知液态玻璃引擎：镜片宽度变了，位移图需要重建。
-   *
-   * 只在真折射（.lg-refract）生效时才有意义。
-   * 走引擎的尾随防抖（140ms），不会每帧重算 —— 形变期间一直变宽变窄，
-   * 每帧重算位移图会直接掉帧。
-   */
   function notifyLensResized() {
     if (!inst || !inst.lensEl || !inst.lensGlass) return;
     var engine = global.HarmoniaLiquidGlassV2;
@@ -738,43 +863,53 @@
    * 早期镜片带 `margin-left: -38px`，反向量因此差 38px，副本整段错位
    * （实测位移信号掉到 1/5）。
    */
+  /**
+   * 把镜片移到某个横向中心（相对轨道坐标），并夹紧在候选项中心范围内。
+   *
+   * 坐标语义（改之前必读）：
+   *   · `lens.style.left` = 镜片的**中心 x**（相对轨道），不是左边缘。
+   *     CSS 用 `transform: translate(-50%, -50%)` 把中心对到 left 上。
+   *   · 镜片的**左边缘**（相对轨道）= 该中心 − 半宽。
+   *
+   * ⚠️ 为什么横向定位不用 margin：副本的反向缩放原点必须只由
+   *    「镜片中心」这一个数决定（见 layoutCloneRow 的坐标契约）。
+   *    早期镜片带 `margin-left: -38px`，反向量因此差 38px，副本整段错位
+   *    （实测位移信号掉到 1/5）。
+   */
   function setLensCenter(centerX) {
     if (!inst || !inst.lensEl) return;
-    var tr = inst.track.getBoundingClientRect();
-    var br = inst.menu.getBoundingClientRect();
-    var padLeft = br.left + inst.menu.clientLeft;        /* 镜片 left:0 对齐的是 padding box */
-    var half = (inst.lensEl.offsetWidth || 76) / 2;
-    var centerInTrack = centerX - tr.left;
+    var centerInTrack = centerX - inst.track.getBoundingClientRect().left;
 
     /* ① 镜片本体：left = 中心（CSS 用 translate(-50%,-50%) 居中） */
     inst.lensEl.style.left = centerInTrack + 'px';
     inst.lensCenter = centerInTrack;
 
-    /* ② 副本层：反向平移，使副本坐标原点 == 栏体 padding box 原点 */
-    if (inst.cloneRow) {
-      var lensLeftInBar = (tr.left + centerInTrack) - half - padLeft;
-      inst.cloneRow.style.width = inst.menu.clientWidth + 'px';
-      inst.cloneRow.style.transform = 'translateX(' + (-lensLeftInBar) + 'px)';
-      inst.cloneLeft = lensLeftInBar;
-    }
+    /* ② 副本层：重新按新几何定位（位置 + 反向缩放） */
+    layoutCloneRow();
   }
-
-  /** 把镜片移到某一项的中心（相对轨道坐标），并夹紧在胶囊内部 */
-  function moveLensToItem(item) {
-    if (!item || !inst.lensEl) return;
-    var r = item.getBoundingClientRect();
-    setLensCenter(clampLensX(r.left + r.width / 2));
-  }
-
-  function showLens(item) {
+  /**
+   * 按下 → 镜片**在按下的那一点**升起，并立刻被「按扁」。
+   *
+   * ⚠️ 2026-12-12 关键修正（三处）：
+   *   ① 镜片**不再吸附到项中心**，而是直接落在**按下的那一点**上
+   *      （用户要求：「鼠标/手指按在哪里就在那里弹出镜片」）。
+   *      代价是：按在两项之间的空隙，镜片就落在空隙上 ——
+   *      这正是用户要的（镜片是「按下去的那颗玻璃」，不是「选中指示器」）。
+   *   ② 镜片**不再常驻**：松手即消失，静止态没有镜片。
+   *   ③ 压扁由**按压**驱动（PRESS_SY），与是否移动无关 ——
+   *      旧实现是速度驱动，按住不动就不扁（与用户诉求相反）。
+   *
+   * 参数 pressX：按下的 clientX。镜片就落在这一点上。
+   */
+  function showLens(pressX) {
     ensureLens();
-    /* 副本必须在移动之前同步：moveLensToItem 会写副本的反向平移量，
-       若副本还没建，第一次对齐会用一个空行、宽度为 0。 */
+    /* 副本必须在移动之前同步：副本的定位依赖原件的实际几何，
+       若副本还没建，第一次对齐会用一个空行。 */
     syncCloneRow();
-    moveLensToItem(item);
-    /* 此刻镜片即将溶胀成 84×80（CSS 过渡 110ms），位移图必须按**目标尺寸**重建，
-       否则折射带会按 76×64 的旧盒子算、边缘错位。 */
-    applyCloneFilter(84, 80);
+    /* 镜片落在**按下的那一点**（不是项中心） */
+    setLensCenter(clampLensX(pressX));
+    /* 镜片尺寸与图标格一致（不再在按下时放大），位移图按该尺寸建即可。 */
+    applyCloneFilter(inst.lensEl.offsetWidth || 68, inst.lensEl.offsetHeight || 56);
     /* 新按下 → 形变状态复位，避免沿用上一次拖动的残留速度 */
     inst.gelSpeed = 0;
     inst.gelLastTick = null;
@@ -782,13 +917,16 @@
       global.cancelAnimationFrame(inst.gelRaf);
       inst.gelRaf = null;
     }
-    resetLensGel();
+    /* ⚠️ 这里调 applyLensGel(0, false) 而不是「什么都不做」：
+       它会把**按压压扁**写上去（--lens-sx/--lens-sy），
+       也就是「按住就变扁」的那一刻。 */
+    applyLensGel(0, false);
     /* 用**按下点**作为速度计算的基准采样点。
        若留空（null），第一次 pointermove 只能记基准、算不出速度 ——
        用户按下后立刻快速拖动时，头一格看不出形变，观感上像「形变延迟启动」。
        这里补上基准，第一次 move 就能算出真实速度。 */
-    inst.gelLastX = inst.startX;
-    inst.pointerX = inst.startX;
+    inst.gelLastX = pressX;
+    inst.pointerX = pressX;
     inst.gelLastT = (global.performance && global.performance.now)
       ? global.performance.now() : Date.now();
     suspendSelection();            /* 只允许一个深色块：胶囊让位给镜片 */
@@ -796,16 +934,13 @@
   }
 
   /**
-   * 松手 → 镜片从「提起态」落回「常驻选中板」。
+   * 松手 → 镜片**完全消失**（不再有「常驻板」）。
    *
-   * 2026-11-14 起镜片**常驻**：这里不再隐藏它，只是去掉 .fab-lens-on
-   * （CSS 里该类的移除会把它从 84×80 缩回 76×64、从 z-index:3 落回 1、
-   * 并把副本层淡出）。随后把板挪到松手选中的那一项上。
-   *
-   * 参数 carriedTarget：松手时命中的项。传进来是为了让板落到**新选中项**，
-   * 而不是回到按下时的那一项 —— 否则松手瞬间会看到板"往回跳一格"。
+   * 2026-12-12：镜片不再常驻。去掉 .fab-lens-on 后，CSS 让它
+   * opacity:0 + visibility:hidden —— 静止态栏上干干净净，
+   * 只有一个被点亮（.fab-selected）的图标表示「上次打开的是哪个」。
    */
-  function hideLens(carriedTarget) {
+  function hideLens() {
     if (!inst.lensEl) return;
     if (inst.gelRaf !== null) {
       global.cancelAnimationFrame(inst.gelRaf);
@@ -813,16 +948,11 @@
     }
     resetLensGel();
     inst.menu.classList.remove('fab-lens-on');
-    resumeSelection();             /* 归还静止胶囊 */
-    /* 落回板态：位移图换回板的尺寸（76×64），否则折射带按 84×80 算、与外框不符 */
-    applyCloneFilter(68, 56);
-    /* 落位：板滑到新选中项（常驻，不是隐藏） */
-    var target = carriedTarget || inst.selectedEl;
-    if (target && isVisible(target)) moveLensToItem(target);
+    resumeSelection();             /* 归还静止高亮 */
+    /* 镜片不可见了，副本滤镜也一并摘掉：
+       滤镜挂在 clone 上，镜片隐藏后它不再渲染，留着只是白占一个 <filter> 节点。 */
+    if (inst.cloneEl) inst.cloneEl.style.filter = '';
   }
-
-  /* ---------- 拖动预览（松手会选它） ---------- */
-
   function setPreview(el) {
     if (inst.previewEl === el) return;
     if (inst.previewEl) inst.previewEl.classList.remove('fab-preview');
@@ -936,46 +1066,40 @@
    * 但用户明确要求「不要让底部的胶囊缩放」，缩放已移除，
    * 栏体 transform 恒为 translateX(-50%)，clientWidth 就是布局宽度。
    */
+  /**
+   * 把镜片的中心 x 限制在**候选项的中心范围**内。
+   *
+   * ⚠️ 2026-12-12 关键修正（用户反馈 ④-1「镜片无法居中覆盖某一个图标」）：
+   *   旧实现用「胶囊内容区 ± 半个镜片宽」算边界。
+   *   镜片比图标格宽（按压时 sx=1.06 → 68×1.06=72px），
+   *   而首/末项的中心离边界只有半个项宽（34px < 36px）——
+   *   于是**首项和末项的中心根本够不着**，镜片永远差那么 2~3px
+   *   盖不到图标正中（实测最大偏差 3.13px）。
+   *
+   *   现在改成：边界 = **第一个候选项的中心** ~ **最后一个候选项的中心**。
+   *   这样每一个项的中心都能被镜片精确覆盖（偏差 0），
+   *   而镜片又不会飘到栏外的空白处（首尾项之外没有别的内容）。
+   *
+   *   镜片边缘会略微探出轨道 2px（= 0.06 × 半个项宽），
+   *   但栏体左右各有 6~8px 的 padding，仍稳稳落在胶囊内 ——
+   *   旧反馈「镜片可以被拖出胶囊」不会复现。
+   */
   function clampLensX(centerX) {
     if (!inst.lensEl) return centerX;
 
-    /* ⚠️ 边界必须用**内容区**（content box）算，而且左右要用同一套坐标。
-       踩过的坑（用户实测报「左边有距离、右边贴边」）：
-       getBoundingClientRect() 返回的是**边框外框**（box-sizing:border-box
-       下含 1px border），而 paddingLeft/Right 是**相对内容盒**的 ——
-       两个坐标系混用会让左右各差 1px(border) + 8px(padding) 的量算得不一样，
-       左侧留 18px、右侧只剩 0px（实测确认）。
+    var cands = pickCandidates();
+    if (!cands.length) return centerX;
 
-       正确做法：直接用 clientLeft / clientWidth —— 它们给出「边框内侧」的
-       内容区起止，天然排除了 border，且左右对称。
-       镜片是 position:absolute 定位于 track（track 在胶囊内容区内），
-       所以这里是同构坐标。 */
-    var barContentW = inst.menu.clientWidth;                  /* 内容区宽（不含 border） */
-    var barContentLeft = inst.menu.getBoundingClientRect().left + inst.menu.clientLeft;
+    var first = cands[0].getBoundingClientRect();
+    var last = cands[cands.length - 1].getBoundingClientRect();
+    if (!first || !last || !(first.width > 0) || !(last.width > 0)) return centerX;
 
-    /* ⚠️ 必须用**形变后**的宽度：gel 把镜片横向拉长（最大 1.28×）时，
-       若仍按静态宽度 76 算半宽，拉长的部分会探出胶囊边界
-       （实测：快速拖到右端时溢出 2px）。offsetWidth 不含 transform，
-       所以这里乘上当前的 --gel-sx。 */
-    var baseW = inst.lensEl.offsetWidth || 76;
-    var gelSx = 1;
-    try {
-      var sxVar = global.getComputedStyle(inst.lensEl).getPropertyValue('--gel-sx');
-      var parsedSx = parseFloat(sxVar);
-      if (parsedSx > 0) gelSx = parsedSx;
-    } catch (_) { /* 取不到按 1 */ }
-    var lensW = baseW * gelSx;
+    var minX = first.left + first.width / 2;      /* 第一个候选项的中心 */
+    var maxX = last.left + last.width / 2;        /* 最后一个候选项的中心 */
 
-    var halfLens = lensW / 2;
-    var cxCenter = barContentLeft + barContentW / 2;
-    var minX = cxCenter - barContentW / 2 + halfLens;
-    var maxX = cxCenter + barContentW / 2 - halfLens;
-
-    if (maxX < minX) return cxCenter;     /* 极窄屏兜底：居中 */
+    if (maxX < minX) return (minX + maxX) / 2;   /* 兜底：只有一项时取其中心 */
     return Math.min(Math.max(centerX, minX), maxX);
   }
-
-  /* ---------- 指针手势 ---------- */
   function onPointerDown(e) {
     if (e.button !== undefined && e.button !== 0) return;
     var t = e.target;
@@ -997,7 +1121,10 @@
     inst.moved = false;
 
     /* 按下即升起镜片：落到按下的那一项上（iOS 的 touch-down 行为） */
-    showLens(inst.pressTarget);
+    /* ⚠️ 按下即升起镜片：镜片落在**按下的那一点**上（用户要求：
+       「鼠标/手指按在哪里就在哪里弹出镜片」），而不是吸附到项中心。
+       按下即压扁（press 形变），与是否移动无关。 */
+    showLens(e.clientX);
     setPreview(inst.pressTarget);
 
     try { t.setPointerCapture(e.pointerId); } catch (_) {}
@@ -1020,12 +1147,12 @@
          而不是指针位移 —— 见 updateLensGel 的说明。 */
       inst.pointerX = e.clientX;                 /* 记原始指针位置供 rAF 重夹用 */
       var desiredCenter = clampLensX(e.clientX);
-      /* 统一走 setLensCenter：同时更新副本层的反向平移量 */
+      /* 统一走 setLensCenter：同时更新副本层的几何与反向缩放 */
       setLensCenter(desiredCenter);
       /* 把「夹紧后的实际中心」喂给形变计算：
          镜片已经贴住边界时，指针再往外拖，镜片并不移动 ——
-         此时若仍按指针速度算形变，就会「位置不动、形变来回抖」，
-         视觉上就是原地抽搐（用户实测报「拖到尽头继续拖会鬼畜」）。
+         此时若仍按指针速度算形变，就会「位置不动、形变却在抖」的原地抽搐
+         （用户实测报「拖到尽头继续拖会鬼畜」）。
          用实际位置算，贴边后速度为 0，形变自然衰减归零。 */
       updateLensGel(desiredCenter);
       setPreview(itemAt(e.clientX));
@@ -1053,20 +1180,45 @@
        并做全量清理，所以这个顺序不会再产生"两个高亮"；
        反过来（先 hideLens 再 activate）会短暂回到旧项、视觉上跳一下。 */
     activate(target);
-    hideLens(target);
+    hideLens();
   }
 
+  /**
+   * pointercancel → 浏览器抢走了手势。
+   *
+   * ⚠️ 2026-12-12 关键修正（用户反馈 ④-2「无法直接点击图标」）：
+   *   移动端手指按下后只要有一点点晃动，浏览器就判定为「开始滚动」，
+   *   于是发 pointercancel 而不是 pointerup —— 轻点被吃掉，
+   *   onActivate 永远不执行，用户就只能靠「拖」来触发。
+   *   实测（CDP 真触摸）：栏体没有声明 touch-action，
+   *   body 是 touch-action:pan-y —— 竖向手势被页面滚动抢走。
+   *
+   *   现在的处理：
+   *   ① CSS 给栏体加 `touch-action: none`（手势全权归 JS，
+   *      浏览器不再抢）—— 这是**根治**；
+   *   ② 这里再兜一层：若仍收到 pointercancel 且**位移小于阈值**，
+   *      就当作「轻点」处理（激活按下的那一项）。
+   *      这样即便浏览器还是抢走了手势，用户至少仍能打开界面。
+   */
   function onPointerCancel(e) {
     if (inst.pointerId !== null && e.pointerId !== inst.pointerId) return;
+    var moved = inst.moved;
+    var pressed = inst.pressTarget;
+    var lastX = inst.pointerX === null ? inst.startX : inst.pointerX;
+
     inst.pointerId = null;
     inst.moved = false;
     inst.pressTarget = null;
     inst.menu.classList.remove('fab-pressing');
-    hideLens();
     setPreview(null);
-  }
 
-  /* ---------- 生命周期 ---------- */
+    /* 兜底：没怎么移动 → 当作轻点，激活按下的那一项。
+       （浏览器抢走手势时，用户至少仍能点开界面。） */
+    if (!moved && pressed && Math.abs(lastX - inst.startX) <= TAP_THRESHOLD) {
+      activate(pressed);
+    }
+    hideLens();
+  }
   function init(options) {
     if (inst) destroy();
     var menu = global.document.getElementById('fabMenu');
@@ -1080,10 +1232,16 @@
       pointerId: null, startX: 0, startY: 0,
       pressTarget: null, moved: false,
       previewEl: null, lensEl: null, selectedEl: null, suspendedEl: null,
-      /* 镜片副本（.fab-lens-clone / -row）与它的对齐状态：
-         cloneLeft = 镜片左缘相对栏体 padding box 的位置，副本按 -cloneLeft 反向平移 */
-      cloneEl: null, cloneRow: null, cloneSrcKey: null, cloneLeft: 0,
+      /* 镜片副本（.fab-lens-clone / -row）与其内容缓存。
+         副本的**位置与尺寸**由 layoutCloneRow() 按原件的实际 rect 写进内联样式，
+         不再需要旧版的 cloneLeft（那是「反向平移」方案的遗留）。 */
+      cloneEl: null, cloneRow: null, cloneSrcKey: null,
+      /* 玻璃层：镜片的外观，独立于副本层（它跟着缩放，副本层反向缩放） */
+      glassEl: null,
       lensCenter: null,
+      /* 镜片当前的缩放量（--lens-sx / --lens-sy 的真相）。
+         由 applyLensGel 写入；副本行的反向缩放读它。 */
+      lensSx: 1, lensSy: 1,
       /* 形变（gel）状态：上次采样的时间/位置、当前速度、rAF 句柄、上次 tick 时间 */
       gelLastX: null, gelLastT: null, gelSpeed: 0, gelRaf: null, gelLastTick: null,
       /* 原始指针 x（未夹紧）：形变衰减时重算位置要用它，
@@ -1113,13 +1271,14 @@
     ensureLabels();
     restoreSelection();
 
-    /* ⚠️ 镜片必须**在 init 里就建好**（常驻），不能等第一次按下。
-       旧的 ensureLens 是懒创建，导致静止态没有镜片、选中项只能靠
-       .fab-item.fab-selected 一块纯色，与按下后的材质完全不连贯
-       —— 用户反馈的「镜片没有常驻」就是这个。
-       建好后立刻落到当前选中项上。 */
+    /* ⚠️ 镜片元素在 init 里就建好，但**静止态完全不可见**。
+       2026-12-12：用户要求「取消镜片常驻」—— 旧实现静止态也画一块
+       68×56 的玻璃板当「选中指示器」，压在图标上像一块没有液态玻璃效果的
+       深色圆盘（用户反馈 ④-1「没有常驻的镜片就是这个圆盘」）。
+       现在镜片只在「按住」期间出现（CSS: opacity:0 + visibility:hidden），
+       静止态由 .fab-selected 的**高亮文字**表示「上次打开的是哪个」。
+       元素仍然预建：滤镜与几何要先备好，避免首次按下时多一次重排。 */
     ensureLens();
-    if (inst.selectedEl) moveLensToItem(inst.selectedEl);
     /* 副本也在这里就建好：它是镜片按下时的折射对象，
        预建一次可以避免「首次按下时突然多出一层内容」的观感跳变。 */
     syncCloneRow();

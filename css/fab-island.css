@@ -94,6 +94,51 @@ html body #fabMenu.fab-island .fab-viewport {
   align-items: center !important;
   overflow: visible !important;
 }
+
+/* ⚠️⚠️ 手势独占：栏体内的指针手势**全权归 JS**（touch-action:none）。
+   这条是移动端「点图标打不开界面」的**根治**手段。
+
+   根因（实测，CDP 真触摸）：body 是 `touch-action: pan-y`，
+   栏体没有声明 touch-action → 手指按下后只要有一点点晃动，
+   浏览器就判定为「用户想滚动页面」，于是发出 **pointercancel**
+   而不是 pointerup —— 轻点被浏览器吃掉，onActivate 永远不执行。
+   用户只能靠「拖」来触发（拖动超过阈值时浏览器已放弃滚动），
+   于是表现为「无法直接点击图标，只能拖动镜片」（用户 2026-12-12 反馈 ④-2）。
+
+   touch-action:none 告诉浏览器：这块区域的 touch 手势由脚本处理，
+   浏览器不插手 —— pointerdown/pointermove/pointerup 一定成对送达。
+
+   范围只限**栏体**（不是整页），所以页面其它地方照常能滚。
+   ⚠️ 栏体在页面底部，滚动条本来就够不着它；
+      唯一的代价是「在栏上竖向滑动」不能用来滚页面 —— 而栏上本来
+      也没有可滚内容（轨道是横向的）。 */
+html body #fabMenu.fab-island,
+html body #fabMenu.fab-island .fab-viewport,
+html body #fabMenu.fab-island .fab-track,
+html body #fabMenu.fab-island .fab-item,
+html body #fabMenu.fab-island .menu-toggle {
+  touch-action: none !important;
+}
+
+/* ⚠️⚠️ 取消 base.css 的 `.fab-item:active{transform:scale(0.95)}`。
+   base.css 第 44 行给 .fab-item / .menu-toggle 加了「按下时缩到 0.95」。
+   在本栏里它是**有害**的，两个原因：
+     ① 与「按着就变扁」的镜片压扁**打架** ——
+        原件被缩到 0.95，而镜片内的副本是按**原件未缩放时的几何**定位的
+        （JS 读的是 getBoundingClientRect，缩放期间读到的是 0.95 倍的值，
+        松手后又变回去）→ 副本与原件之间产生 ~3.4px 的错位与 ~2.8px 的
+        尺寸差（实测正是 pip 项：dx=-1.7 / dw=+3.4）。
+     ② 用户按下的那一项会**自己缩一下**，而镜片又压在上面 ——
+        视觉上是「图标在抖 + 玻璃在压」，观感脏。
+   按压反馈现在**由镜片承担**（压扁 + 投影），图标本身不动。
+   ⚠️ 必须带 !important：本规则与 base.css 的规则特异性相同
+      （都是 `html body #fabMenu.fab-island .fab-item` 级），
+      靠源码顺序取胜不够稳妥。 */
+html body #fabMenu.fab-island .fab-item:active,
+html body #fabMenu.fab-island .menu-toggle:active {
+  transform: none !important;
+}
+
 html body #fabMenu.fab-island .fab-track {
   position: relative !important;
   display: flex !important;
@@ -343,153 +388,148 @@ body.idle-state #fabMenu.fab-island .menu-toggle {
 }
 
 /* ================================================================
-   镜片：从「仅按下可见」改为「常驻选中板 + 按下升级为镜片」
+/* ================================================================
+   镜片（第六次重做，2026-12-12）：**按压式**镜片，不再常驻
    ================================================================
-   2026-11-14 第五次重做。上一版（第四版）的镜片有两个用户可感知的问题：
-     · 不常驻：只有按住才出现，静止态靠 .fab-item.fab-selected 的一块深色 tint。
-     · 没有折射感：它折射的是**页面背景**，而页面是纯黑 —— 位移型折射在
-       常值场上是数学恒等变换（实测：把 feDisplacementMap.scale 从 26 改成 0，
-       176,016 个像素逐像素差 0）。同位置换成 blur(6px) 反而有 mean 9.26 的差异，
-       也就是说「看起来像玻璃」其实是被糊出来的。
+   用户 2026-12-12 提出的四组问题（本节全部按其诉求重做）：
 
-   iOS 26/27 的真实状态机（像素实测，见 docs/superpowers/specs/
-   2026-11-14-ios26-tabbar-liquid-glass-research.md）：
-     · **静止态有常驻选中板，但零光学**（板 6 / 栏 20，边缘 2~3 像素硬阶跃，
-       没有折射带、没有镜像回声、没有色散、没有受光倒角）
-     · 按下 → ≤66ms 溶胀成镜片（上下各探出 4.3pt、宽 = 项 + 16pt），
-       松手 → 330~460ms 消退回板
-     · 镜片比栏体高 1.135×（73pt on 64pt 栏）—— 我们的旧镜片 64px 比栏高
-       70px 还矮，完全被栏体包住，「一滴玻璃被按起来」的隐喻根本不存在
+     ① 取消「镜片常驻」
+        旧实现静止态也画一块 68×56 的玻璃板当「选中指示器」。
+        问题：它不是玻璃（纯黑页面上位移折射是恒等变换），却压在图标上，
+        看起来就是「一个没有液态玻璃效果的常盘」；而且用户要的明明是
+        「按下去才弹出镜片」，常驻板与之直接冲突。
+        ⇒ 静止态 opacity:0 + visibility:hidden（**完全不可见**）。
 
-   三态：
-     ① 静止板  .fab-lens（无 .fab-lens-held）：76×64、纯深色 tint、零光学、
-               z-index:1（在图标之下，图标显示在板上）
-     ② 按下镜片 .fab-lens-held：84×80（栏高 ×1.135 ≈ 79.5）、上下各探出 ~5px、
-               z-index:3（**盖住**图标）、玻璃材质 + 受光亮线 + 厚度内阴影
-     ③ 拖动中  ② + .fab-lens-gel（JS 写入 --gel-sx/--gel-sy）
+     ② 「推动镜片就变扁」→「**按着**镜片就变扁」
+        旧实现的压扁来自 gel（形变），而 gel 是**速度驱动**的：
+        只有拖动时才有速度，才有形变；按住不动 → 速度 0 → 形变归零。
+        实际表现是「按住不变扁、拖动才变扁」，与用户诉求正好相反。
+        ⇒ 拆成两层：press（**按压**，按下即生效，与是否移动无关）
+                   + gel（**速度**，拖动时的附加效果），两者叠乘。
 
-   为什么按下时 z-index 必须**高于**图标：
-     镜片要折射「有梯度的内容」。纯黑页面没有梯度，唯一可折射的是**栏内图标**。
-     所以按下时镜片盖住图标，并由 .fab-lens-clone 在镜片内重绘一份
-     「选中色图标副本」，让位移图去弯它 —— 实测这是纯黑背景上唯一可见的折射路径
-     （其余方案 scale→0 的差值都是 0）。
+     ③ 「按在哪里就在那里弹出镜片」
+        旧实现镜片永远吸附到「项中心」，按在两项之间的空隙就偏出格心。
+        ⇒ 镜片横向位置改为**直接跟随按下点**（1:1 跟手），纵向居中于栏体。
+
+     ④ 移动端三项：
+        (1) 无法居中覆盖某一个图标
+            根因（实测）：旧的按下态镜片宽 72px，而窄屏的图标格只有 56px ——
+            镜片比图标格宽 16px，两侧各盖住邻居 8px，
+            「镜片落在哪个图标上」根本分不清。
+            ⇒ 镜片尺寸**与图标格一致**（不再在按下时放大）。
+
+        (2) 用户无法直接点击图标来打开界面，只能拖动镜片
+            根因（实测，CDP 真触摸）：pointerdown/up/click **都正常到达**，
+            onActivate 也确实被调用 —— 不是事件被吞。
+            真正的杀手是**浏览器抢走了手势**：栏体没有声明 touch-action，
+            手指按下后只要有一点点晃动，浏览器就判定为「开始滚���」，
+            于是发出 **pointercancel** 而不是 pointerup ——
+            轻点被浏览器吃掉，onActivate 永远不执行。
+            用户只能靠「拖」来触发（拖动超过阈值时浏览器不再滚）。
+            ⇒ 修法：给栏体声明 `touch-action: none`（手势全权归 JS），
+               并在 pointercancel 里**按「轻点」处理**（兜底）。
+
+        (3) 镜片内反射的图标与菜单底部的图标错位
+            根因（实测，三处）：
+              · 副本行用 `justify-content:center` 居中，而栏内轨道是
+                `flex-start` 左对齐 → 起点差 (轨道宽 − 副本总宽)/2（桌面 -8px）；
+              · 副本的宽度**写死** 56/68px，而窄屏下播放列表是 68px、
+                功能项是 56px → 每一项都错位（窄屏实测 dx=-6px）；
+              · 镜片被压扁时**盖住的图标也跟着被压扁** → 纵向再错 ~7px。
+            ⇒ 副本改为**按原件实际几何逐个绝对定位**，
+               且镜片内的图标行做**反向缩放**，抵消镜片的压扁。
+
+   ⚠️ 三条硬约束仍然成立：
+     1) 栏体是**唯一**的 backdrop-filter 承载者，镜片自己不写 backdrop-filter；
+     2) 镜片内的「图标副本」是折射的唯一可见对象（纯黑页面没有梯度）；
+     3) 副本层是**两段式**：外层挂 SVG 滤镜（= 镜片尺寸），
+        内层承载图标行。
+
+   ── 缩放的三层结构（关键几何，缺一层就错位）──
+     .fab-lens            只做定位：transform: translate(-50%,-50%)
+       ├ .fab-lens-glass   镜片外观（底色/受光/投影）
+       │                   → transform: scale(--lens-sx, --lens-sy)
+       └ .fab-lens-clone   SVG 滤镜 + 裁切
+           → transform: scale(--lens-sx, --lens-sy)   ← 与玻璃同形
+           └ .fab-lens-clone-row
+                           → transform: scale(--lens-inv-sx, --lens-inv-sy)
+                              （反向缩放，抵消上面的压扁）
+
+   为什么行要反向缩放：
+     玻璃被压扁时，**背后的东西不会变形**，变形的是玻璃。
+     所以镜面里的图标必须保持原尺寸 → 用 1/S 反向缩放抵消。
+     少了这一步，镜面里的图标就是「被压扁的图标」，
+     与栏内图标纵向错位约 7px，且与原件叠成「重影」。
+
+   状态机（新）：
+     · 静止   .fab-lens        → opacity:0 / visibility:hidden（**不可见**）
+     · 按下   .fab-lens-on     → 镜片出现 + 压扁（--press-*），副本淡入
+     · 拖动中 .fab-lens-gel    → 追加速度形变（--gel-*，与按压叠乘）
+     · 松手   去掉 .fab-lens-on → 镜片淡出（**不留常驻镜片**）
    ================================================================ */
 
-/* ---------- 旧注释保留（历史依据，勿删）：镜片是深色 tint + 一圈极细亮边 ----------
-   它是**深色 tint + 一圈极细亮边**，不是第二块玻璃。
-
-   ⚠️ 关键：镜片出现期间，**静止选中胶囊必须让位**（.fab-lens-on 时隐藏）。
-      否则旧胶囊和镜片会同时画成两个深色块 —— 真机截图里看起来像「同时选中两项」，
-      正是 iOS 明确要避免的情况。镜片是这一瞬间唯一的高亮。
-
-   ── 液态玻璃（两套，按用户的玻璃样式自动选）──
-   iOS 的镜片是有光学效果的：它「看穿」栏体，内部比栏体略亮、有一圈细亮边。
-   本项目提供两条路，JS 自动选择：
-
-   A) **CSS 光学模拟（默认）**
-      多层 inset 阴影模拟凸面边缘的高光与内阴影，再加极淡的主色外发光。
-      为什么默认用这个：真折射需要背景有**可折射的内容**，而本页背景是纯黑
-      （--bg-dark:#000），折射黑背景 = 看不出效果。实测把真折射加到镜片上，
-      渲染出来与纯色几乎无差别，只多了一圈淡鬼影。
-
-   B) **真折射（当用户开启「折射」玻璃样式时自动接管）**
-      js/fab-island.js 会调 HarmoniaLiquidGlassV2.registerElement(镜片)
-      给镜片挂上自己的位移图 + feDisplacementMap。
-      此时本文件的 CSS 光学必须**让位**（加 .lg-refract 类），
-      否则「模拟高光」会和「真折射带」叠在一起，边缘发脏。
-      backdrop-filter 由引擎以「内联 important」写入，本文件不写 backdrop-filter。
-   ⚠️ 形变（gel）与材质的坐标系一致：两者都作用在同一个元素上，
-      引擎用 offsetWidth 建图（布局尺寸），而 transform: scale 是合成层变换，
-      不会让位移图失真 —— 但形变期间宽度变了，镜片边缘折射会短暂对不齐，
-      这是可接受的（iOS 的镜片在形变时同样不重算光学）。
-   ================================================================ */
+/* ---------- 镜片本体：只负责定位 ---------- */
 html body #fabMenu.fab-island .fab-lens {
   position: absolute;
   top: 50%;
   left: 0;
-  /* 常驻尺寸：**与图标格完全一致**（68×56 / 圆角 28）。
-     ⚠️ 第一版做成 76×64（比图标格大一圈 4px），本意是"露出一圈玻璃边"，
-     结果在真实彩色背景上变成一个**比图标格大的深色圆盘**，像一块贴纸压住图标，
-     完全不像"选中的那一格"。用户截图里的"没有液态玻璃效果的镜片"就是它。
-     iOS 的静止板本来也不比 item 大 —— 它是"内缩 4pt"的胶囊，
-     视觉上就是这一格的底。所以这里对齐图标格尺寸，
-     只让**按下态**放大到 84×80 去探出栏体（那才是"提起一颗玻璃"）。 */
+  /* 尺寸：**与图标格一致**（68×56 / 圆角 28）。
+     ⚠️ 不再在按下时放大（旧的 .fab-lens-on 84×80 / 窄屏 72×73）：
+        窄屏图标格只有 56px，放大的镜片会盖住邻居，
+        用户就分不清「镜片落在哪个图标上」（用户实测反馈 ④-1）。
+        「抬起感」改由**压扁**（--lens-sy）+ 投影表达。
+     ⚠️ **绝不写 margin**：镜片的横向位置只由 style.left 决定，
+        纵向居中由 CSS 的 `top:50% + translate(-50%,-50%)` 负责。
+        早期版本写 `margin:-28px 0 0 -34px`（兜底居中），而 JS 又用
+        translate(-50%,-50%) 居中 —— 两者叠加会让镜片**偏移半个自身尺寸**
+        （实测：镜片中心恒偏 -34px、副本纵向偏 -52px）。 */
   width: 68px;
   height: 56px;
-  margin: -28px 0 0 -34px;                 /* 兜底居中（transform 不可用时的退路） */
+  margin: 0;
   border-radius: 28px;
 
-  /* ── 静止态（常驻玻璃板）──
-     iOS 像素实测：静止选中板**没有折射带、没有镜像回声、没有色散**，
-     但 iOS 27 把玻璃的**描边**改得更明确（"more defined borders instead of
-     relying on drop shadows"）。
-     所以常驻态给三样：受光亮线 + 明确描边 + 极淡顶部渐变 —— 看得出是玻璃，
-     但不会在栏体上压出一圈亮环（那圈亮环正是"仿制品"的破绽）。
-     底色用**半透明深色**而不是纯色：让栏体透过来，它才是"玻璃"而不是"贴纸"。 */
-  background:
-    linear-gradient(180deg,
-      rgba(255, 255, 255, 0.10) 0%,
-      rgba(255, 255, 255, 0.02) 46%,
-      rgba(0, 0, 0, 0.06) 100%),
-    rgba(0, 0, 0, 0.30);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.34),   /* 顶部受光亮线 */
-    inset 0 -6px 10px -6px rgba(0, 0, 0, 0.40), /* 厚度内阴影（很淡） */
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.22),/* iOS 27 的明确描边 */
-    0 2px 8px -2px rgba(0, 0, 0, 0.35);         /* 落在栏体上的浅投影 */
-  pointer-events: none;
-  z-index: 1;                              /* 静止：低于图标格(2)，图标正常显示 */
-  /* ⚠️ 常驻：**不再**由 .fab-lens-on 控制显隐。
-     用户反馈「镜片没有常驻」—— 旧实现 opacity:0，只有按住才出现，
-     而静止态靠 .fab-item.fab-selected 一块纯色 tint，两者材质不连贯。 */
-  opacity: 1;
-  /* 缩放原点是元素中心：拉伸围绕中心对称，不会一侧顶到栏边 */
-  transform-origin: center center;
-  /* 只对"非 transform"属性做过渡。形变的回弹由 JS 的 rAF 速度衰减驱动，
-     这里再加 transform 过渡会双缓冲、观感拖沓。
-     尺寸/圆角过渡让「板 → 镜片」的溶胀是连续的（iOS：≤66ms 内成形）。 */
+  pointer-events: none;                   /* 镜片不可点：点击要落到下面的图标上 */
+  z-index: 3;                            /* 高于图标格(2)：镜片盖住图标 */
+
+  /* ⚠️ 静止态**完全不可见**（用户要求「取消镜片常驻」）。
+     用 visibility:hidden 而不是只降 opacity：
+     hidden 的元素不参与命中测试，也不给 AT 读出 —— 语义更准确。 */
+  opacity: 0;
+  visibility: hidden;
+
+  /* ⚠️ 镜片本体**不缩放**，只做居中位移。
+     缩放交给玻璃层与副本层（它们是兄弟节点，缩放互不影响）——
+     这样「玻璃被压扁」与「镜面里的图标不变形」才能同时成立。 */
+  transform: translate(-50%, -50%);
   transition:
-    opacity 0.12s ease,
-    width 0.11s ease,
-    height 0.11s ease,
-    border-radius 0.11s ease,
-    background-color 0.11s ease,
-    box-shadow 0.11s ease;
+    opacity 0.13s ease,
+    visibility 0s linear 0.13s;
 }
 
-/* ── 按下 → 溶胀成「镜片」──
-   iOS 实测几何：高 = 栏高 ×1.135（73pt on 64pt 栏）、上下各探出 4.3pt、
-   宽 = 项宽 + 16pt、在栏体上居中。
-   我们栏高 70px ⇒ 高 80px（1.143×，上下各探出 5px）；宽 = 68 + 16 = 84px。
-   ⚠️ 旧实现是 76×64 —— 高 64 比栏高 70 **还矮 6px**，完全被栏体包住，
-   「一滴玻璃被按起来」这个隐喻根本不存在。这一条是本轮最大的视觉收益。 */
-html body #fabMenu.fab-island.fab-lens-on .fab-lens {
-  opacity: 1;
-  margin: 0;
-  width: 84px;
-  height: 80px;
-  border-radius: 38px;
-  /* 高于图标格(2)：镜片**盖住**图标，它的折射对象是镜片内的图标副本，
-     不是页面背景（纯黑页面没有可折射的梯度，实测位移 scale→0 差值为 0）。 */
-  z-index: 3;
+/* ── 玻璃层：镜片的外观（底色 / 受光 / 投影）──
+   单独一层的意义：镜片被 scale 压扁时，这一层跟着变形（它就是玻璃），
+   而**副本层里的图标不能跟着变形**（否则镜面里的图标会与栏内图标错位）。 */
+html body #fabMenu.fab-island .fab-lens-glass {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  transform-origin: center center;
+  transform: scale(var(--lens-sx, 1), var(--lens-sy, 1));
 
   /* 玻璃材质：半透明深底 + 顶部受光渐变。
-     ⚠️ 不能做成近不透明 —— 第一版用 rgba(4,4,6,.96) 想让副本取代原件，
-     结果镜片变成一个「黑洞」，栏体完全看不见，完全不是玻璃。
-     iOS 实测：镜片内部读数 52~58，旁边栏体 47~48 —— 镜片内部**只比栏体略亮**，
-     栏体的内容与 hairline 都能透过来（栏体 hairline 在镜片内位移 11px/3.7pt）。
-     所以正确的做法是「浅深底 + 让栏体透过来」，靠**副本提亮**（原件压暗 → 副本纯白）
-     来表达"选中"，而不是靠遮住原件。 */
+     ⚠️ 不能做成近不透明 —— 那样镜片就是「黑洞」，栏体完全看不见，
+     移动端尤其致命（用户看不到被压住的图标，以为点不动）。
+     iOS 实测：镜片内部只比栏体**略亮**，栏体内容与 hairline 都能透过来。 */
   background:
     linear-gradient(180deg,
       rgba(255, 255, 255, 0.13) 0%,
       rgba(255, 255, 255, 0.02) 42%,
       rgba(0, 0, 0, 0.10) 100%),
-    rgba(0, 0, 0, 0.34);
+    rgba(0, 0, 0, 0.30);
   /* 光学线索四件套（全部来自 iOS 实测量值）：
        1. 顶部内缘亮线   —— 最外 1px、+65/255、光源在正上方
        2. 厚度内阴影     —— 底部内缘，玻璃的"厚度"
-       3. 外侧暗轮廓     —— iOS 27 的 outerContour，左右最强（-90°/+90°）
+       3. 外侧暗轮廓     —— iOS 27 的 outerContour
        4. 向外投影       —— 镜片高出栏体，投影落在栏体上 */
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.42),        /* 1 受光亮线 */
@@ -497,14 +537,23 @@ html body #fabMenu.fab-island.fab-lens-on .fab-lens {
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.26),    /* 3 细描边 */
     0 7px 20px -6px rgba(0, 0, 0, 0.70),            /* 4 向外投影 */
     0 1px 0 rgba(255, 255, 255, 0.05);
-
-  transform: translate(-50%, -50%)
-             scale(var(--gel-sx, 1), var(--gel-sy, 1));
 }
 
 /* 形变中的轻微压暗：拉长时表面张力变化，视觉上更像液体而非刚体 */
-html body #fabMenu.fab-island .fab-lens.fab-lens-gel {
+html body #fabMenu.fab-island .fab-lens.fab-lens-gel .fab-lens-glass {
   background-color: rgba(0, 0, 0, 0.40);
+}
+
+/* ── 按下 → 镜片升起并**压扁**（用户要求：「按着就变扁」）──
+   压扁量写在 JS 的 --press-sx / --press-sy（默认 1.06 / 0.86），
+   与速度形变合成后由 --lens-sx / --lens-sy 统一驱动。
+   这是**按压**反馈，与是否移动无关；拖动时的速度形变再叠乘上去。 */
+html body #fabMenu.fab-island.fab-lens-on .fab-lens {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 0.09s ease,
+    visibility 0s linear 0s;
 }
 
 /* ── 镜片内的「选中色图标副本」──
@@ -517,52 +566,56 @@ html body #fabMenu.fab-island .fab-lens.fab-lens-gel {
    结构必须两层，缺一不可：
      · 外层 .fab-lens-clone：镜片形状（inset:0 + 继承圆角 + overflow:hidden），
        **SVG 滤镜挂在这一层** —— 它是镜片尺寸，位移图 (0,0,w,h) 正好与它对齐；
-     · 内层 .fab-lens-clone-row：与轨道等宽，由 JS 施加 -(镜片左缘) 的反向平移，
-       使副本坐标原点与栏上原件完全重合（实测 7 个项偏移均为 0.00px）。
-   若只做一层（把图标行居中在镜片里），副本只在"镜片位于栏中心"时才对得上，
-   一拖到两侧就错位 —— 实测位移信号掉到 1/5。
+     · 内层 .fab-lens-clone-row：承载图标行，由 JS 逐项定位 + 反向缩放。
 
-   为什么默认隐藏：静止态 iOS 的指示器没有光学，副本此时只会让图标显得「重影」。 */
+   ⚠️ 外层与玻璃层**同形**（都吃 --lens-sx/--lens-sy）：
+      玻璃是「被压扁的玻璃珠」，裁切区必须与它一致，
+      否则折射带会浮在被压扁的玻璃外面。 */
 html body #fabMenu.fab-island .fab-lens-clone {
   position: absolute;
   inset: 0;
   overflow: hidden;
   border-radius: inherit;
   opacity: 0;
-  transition: opacity 0.12s ease;
+  transition: opacity 0.13s ease;
   pointer-events: none;
+  transform-origin: center center;
+  transform: scale(var(--lens-sx, 1), var(--lens-sy, 1));
 }
 html body #fabMenu.fab-island.fab-lens-on .fab-lens-clone {
   opacity: 1;
 }
+/* 副本行：**反向缩放**的行容器。
+   · left/top 50% ⇒ 行的原点落在镜片中心（与 JS 的坐标契约一致）；
+   · transform-origin 0 0 ⇒ 反向缩放绕行原点发生（不甩偏）；
+   · scale(1/S) ⇒ 抵消镜片整体的 scale，图标保持原尺寸。
+   行的尺寸是 0×0（只作为绝对定位子元素的锚点）。 */
 html body #fabMenu.fab-island .fab-lens-clone-row {
   position: absolute;
+  left: 50%;
   top: 50%;
-  left: 0;
-  height: 70px;
-  margin-top: -35px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
+  width: 0;
+  height: 0;
   padding: 0;
   color: #fff;
+  transform-origin: 0 0;
+  transform: scale(var(--lens-inv-sx, 1), var(--lens-inv-sy, 1));
   /* T6（性能）: 移除常驻 will-change:transform——镜片克隆行只在按压/滑动瞬间被 JS 施加 transform，
      静止时无需永久占一个合成层；动画期浏览器按需提升即可。 */
 }
-/* 副本里的图标格：尺寸与栏上完全一致（否则位移图弯的是"另一个形状"）。
+/* 副本里的图标格：**位置与尺寸全部由 JS 按原件实际几何写死**，
+   这里只写与排版有关的静态部分。
    ⚠️ 三条必须显式写，不能靠继承：
      1. `font-family` 要**保留** Font Awesome 的（.fas 类本身带），
         但 `font-size` 必须重新给 —— 父级 .fab-lens-clone-row 的字号是继承来的，
         而栏上 .fab-item 是 `font-size:0` + `> i { font-size:20px }` 两段式。
         副本若只继承字号，图标会塌成 0×0（实测 iconDelta 宽 0）。
      2. `line-height`：栏上给的是 1，副本不写会拿到 normal，纵向差 ~2px。
-     3. 内联 SVG（播放列表三横线）走 .menu-toggle-icon 那套尺寸。 */
+     3. 内联 SVG（播放列表三横线）走 .menu-toggle-icon 那套尺寸。
+   ⚠️ width/height **不写死**：窄屏下播放列表是 68px、功能项是 56px，
+     写死任何一个都会让整行错位。 */
 html body #fabMenu.fab-island .fab-lens-clone-row > * {
-  position: relative;
-  flex: 0 0 auto;
-  width: 68px;
-  height: 56px;
+  position: absolute;                 /* 位置由 JS 按原件的 rect 写死 */
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -615,34 +668,27 @@ html.no-fa body #fabMenu.fab-island .fab-lens-clone-row .fab-lens-clone-item > i
    真折射根本画不出来。结果就是：开了折射 = 光学线索被删 + 折射看不见
    = 比不开还差。修正：折射负责"弯折"，CSS 负责"受光"，两者不冲突
    （位移不产生亮度，加光不产生位移）。 */
-html body #fabMenu.fab-island .fab-lens.lg-refract {
+html body #fabMenu.fab-island .fab-lens.lg-refract .fab-lens-glass {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.40),
     inset 0 -8px 14px -8px rgba(0, 0, 0, 0.45),
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.22),
     0 6px 18px -6px rgba(0, 0, 0, 0.60);
 }
-/* 镜片在场时，静止选中胶囊隐藏 —— 只允许一个深色块。
-   注意：这条是**双保险**。真正让位的是 JS 里的 suspendSelection()：
-   选中项的可见性由 main.js 的内联 display 控制（MV 开关），内联样式
-   优先级高于任何选择器，纯 CSS 覆盖不可靠。JS 直接摘掉 .fab-selected 类
-   才是确定的做法（见 js/fab-island.js 的 suspendSelection）。 */
-html body #fabMenu.fab-island.fab-lens-on .fab-item.fab-selected {
-  background-color: transparent !important;
-  box-shadow: none !important;
-}
 
 /* ⚠️ 按下时镜片(z-index:3)盖住图标。原件要**压暗**、副本给纯白，
    这样「选中」是靠亮度差表达的，而不是靠遮住原件：
-     · 原件压到 0.30 白 → 几乎看不见，不会与副本形成重影；
+     · 原件压到 0.34 白 → 几乎看不见，不会与副本形成重影；
      · 副本是纯白 → 位移图弯折时对比度足够，边缘的弯折才看得出来。
    若原件保持原亮度，两份图标叠在一起就是"重影"；
-   若镜片底色做到完全不透明，镜片就变成黑洞、栏体全看不见。 */
+   若镜片底色做到完全不透明，镜片就变成黑洞、栏体全看不见。
+
+   ⚠️ 移动端尤其重要：镜片压扁后透出下层图标，
+   否则用户看到的还是「一坨玻璃压在图标上」→ 以为点不动（用户实测反馈）。 */
 html body #fabMenu.fab-island.fab-lens-on .fab-item,
 html body #fabMenu.fab-island.fab-lens-on .menu-toggle {
-  color: rgba(255, 255, 255, 0.30) !important;
+  color: rgba(255, 255, 255, 0.34) !important;
 }
-
 /* ---------- 键盘焦点环 ----------
    base.css 的全局 :focus-visible 是 outline:2px solid primary + border-radius:4px ——
    在无边框图标上会画出一个**方形主色描边**，破坏观感（真机截图确认）。
@@ -681,21 +727,29 @@ body .lyrics-controls-bar {
     font-size: 9px !important;
     letter-spacing: 0 !important;
   }
-  /* 窄屏静止板：与图标格 56×50 一致（见主规则注释：静止板不放大） */
+  /* 窄屏镜片：**与图标格一致**（56×50 / 圆角 25）。
+     ⚠️ 不再在按下时放大（旧的 .fab-lens-on 72×73）：
+        镜片的"抬起感"现在由**压扁**（--lens-sy）+ 阴影表达，
+        而尺寸放大反而会盖住相邻图标 —— 移动端 6 项挤在 300px 里，
+        放大的镜片会压到隔壁项上，用户看到的仍是「点不动」。
+     ⚠️ **绝不写 margin**：镜片的横向位置只由 style.left 决定，
+        纵向居中由 CSS 的 `top:50% + translate(-50%,-50%)` 负责。
+        早期版本写 `margin:-25px 0 0 -28px`，而 JS 又用 translate(-50%,-50%)
+        居中 —— 两者叠加会让镜片**偏移半个自身尺寸**
+        （窄屏实测：镜片中心恒偏 -28px、副本纵向偏 -52px）。 */
   html body #fabMenu.fab-island .fab-lens {
     width: 56px; height: 50px;
-    margin: -25px 0 0 -28px;
+    margin: 0;
     border-radius: 25px;
   }
-  /* 窄屏按下镜片同样按 iOS 比例放大：栏高 64 ⇒ 高 73（1.135×，上下各探出 4.5px）、
-     宽 = 项 56 + 16 = 72。 */
-  html body #fabMenu.fab-island.fab-lens-on .fab-lens {
-    width: 72px; height: 73px;
-    border-radius: 34px;
-  }
-  html body #fabMenu.fab-island .fab-lens-clone-row { height: 64px; margin-top: -32px; }
+  /* ⚠️ 副本行**不写 margin-top / height**：它现在是一个 0×0 的定位锚点
+     （left:50% / top:50% ⇒ 原点 = 镜片中心），每个副本自己绝对定位。
+     旧版写 `height:64px; margin-top:-32px` 会把行原点挪到轨道中心，
+     与新的坐标契约冲突（窄屏实测副本整体偏 -28px / -52px）。 */
+  /* ⚠️ 副本的 width/height **不写死** —— JS 按原件实际尺寸写内联样式
+     （窄屏下播放列表仍是 68px、功能项是 56px，写死必然错位）。 */
   html body #fabMenu.fab-island .fab-lens-clone-row > * {
-    width: 56px; height: 50px; border-radius: 25px; gap: 3px;
+    height: 50px; border-radius: 25px; gap: 3px;
   }
   html body #fabMenu.fab-island .fab-lens-clone-row > * > .fab-label-clone { font-size: 9px; letter-spacing: 0; }
   body .lyrics-controls-bar { bottom: 92px !important; }
@@ -705,13 +759,10 @@ body .lyrics-controls-bar {
 @media (max-width: 360px) {
   html body #fabMenu.fab-island .fab-item { width: 50px !important; }
   html body #fabMenu.fab-island .fab-item .fab-label { font-size: 8.5px !important; }
-  /* 副本同步收窄，且静止板跟着缩 —— 否则 320px 下板会超出图标格、
-     又变回"比格子大的贴纸"（正是本轮修掉的那个问题）。 */
-  html body #fabMenu.fab-island .fab-lens-clone-row > * { width: 50px; }
-  /* 只改宽度，横向居中由 transform 的 translate(-50%) 负责，不写 margin-left
-     （写了会让副本反向平移量差一个 margin，见 js 的 setLensCenter 注释） */
+  /* 只改宽度，横向居中由 transform 的 translate(-50%) 负责，不写 margin
+     （写了会让镜片整体偏移半个自身宽度，见 js 的 setLensCenter 注释） */
   html body #fabMenu.fab-island .fab-lens { width: 50px; }
-  html body #fabMenu.fab-island.fab-lens-on .fab-lens { width: 66px; height: 73px; }
+  html body #fabMenu.fab-island .fab-lens-clone-row > * { height: 50px; border-radius: 25px; }
   html body #fabMenu.fab-island .fab-lens-clone-row > * > .fab-label-clone { font-size: 8.5px; letter-spacing: 0; }
 }
 
